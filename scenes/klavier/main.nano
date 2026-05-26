@@ -1,5 +1,10 @@
 version = "nanoprog@0"
 
+[viewport]
+x = -1550.54
+y = -1013.61
+zoom = 2.62199
+
 [[node]]
 guid = "934e3b98bb914e95"
 type = "decl_type"
@@ -65,15 +70,15 @@ connections = ["df6e4aa3d0d8d2bc.out0->831e483b4e4602dc.0"]
 [[node]]
 guid = "c81c38e5f70d7c98"
 type = "expr"
-args = ["sin($0.p)*$1/32.f"]
-position = [1866.25, 1443.11]
+args = ["(sin($0)+sin($2*2f/3f)+sin($3*5f/3f))*$1/32.f"]
+position = [1773.68, 1463.57]
 connections = ["c81c38e5f70d7c98.post_bang->f35abbba8775f1de.bang_in0", "c81c38e5f70d7c98.out0->b64eb56b2a60eda2.0", "c81c38e5f70d7c98.out0->b64eb56b2a60eda2.s"]
 
 [[node]]
 guid = "445319c565ebdaa8"
 type = "store!"
-args = ["$0.astep", "0.995f"]
-position = [1784.69, 1675.87]
+args = ["$0.astep", "-1f/(48f*$synth_release)"]
+position = [1784.18, 1676.55]
 connections = ["445319c565ebdaa8.as_lambda->df6e4aa3d0d8d2bc.stop"]
 
 [[node]]
@@ -93,29 +98,29 @@ connections = ["cc68627fd36abb94.out0->df6e4aa3d0d8d2bc.3", "cc68627fd36abb94.ou
 [[node]]
 guid = "9786d74433799f1e"
 type = "expr"
-args = ["1"]
+args = ["0"]
 position = [1831.1, 1894.92]
-connections = ["9786d74433799f1e.out0->df6e4aa3d0d8d2bc.4", "9786d74433799f1e.out0->df6e4aa3d0d8d2bc.5", "9786d74433799f1e.out0->df6e4aa3d0d8d2bc.astep", "9786d74433799f1e.out0->df6e4aa3d0d8d2bc.a"]
+connections = ["9786d74433799f1e.out0->df6e4aa3d0d8d2bc.4", "9786d74433799f1e.out0->df6e4aa3d0d8d2bc.5", "9786d74433799f1e.out0->df6e4aa3d0d8d2bc.a"]
 
 [[node]]
 guid = "f35abbba8775f1de"
 type = "store!"
 args = ["$0.p", "$0.p+$0.pstep"]
-position = [2133.84, 1421.55]
+position = [2159.83, 1354.6]
 connections = ["f35abbba8775f1de.bang0->3e4a660fc6f1a8d2.bang_in0"]
 
 [[node]]
 guid = "3e4a660fc6f1a8d2"
 type = "store!"
-args = ["$0.a", "$0.a*$0.astep"]
-position = [2140.43, 1513.56]
+args = ["$0.a", "$1"]
+position = [2160.3, 1624.08]
 
 [[node]]
 guid = "2018c2b6134a0c05"
 type = "expr"
 args = ["$0", "$0.a"]
-position = [1872.74, 1347.96]
-connections = ["2018c2b6134a0c05.out0->c81c38e5f70d7c98.$0", "2018c2b6134a0c05.out0->f35abbba8775f1de.$0", "2018c2b6134a0c05.out0->3e4a660fc6f1a8d2.$0", "2018c2b6134a0c05.out0->c81c38e5f70d7c98.0", "2018c2b6134a0c05.out1->c81c38e5f70d7c98.$1", "2018c2b6134a0c05.out1->18cbc672fb22e68e.0", "2018c2b6134a0c05.out1->c81c38e5f70d7c98.1", "2018c2b6134a0c05.out0->f35abbba8775f1de.0", "2018c2b6134a0c05.out0->3e4a660fc6f1a8d2.0"]
+position = [1873.06, 1300.17]
+connections = ["2018c2b6134a0c05.out0->c81c38e5f70d7c98.$0", "2018c2b6134a0c05.out0->f35abbba8775f1de.$0", "2018c2b6134a0c05.out0->3e4a660fc6f1a8d2.$0", "2018c2b6134a0c05.out1->c81c38e5f70d7c98.$1", "2018c2b6134a0c05.out1->18cbc672fb22e68e.0", "2018c2b6134a0c05.out0->f35abbba8775f1de.0", "2018c2b6134a0c05.out0->77b77fd15cd5f731.0", "2018c2b6134a0c05.out0->3e4a660fc6f1a8d2.0", "2018c2b6134a0c05.out0->eae642918df4e6b5.0", "2018c2b6134a0c05.out0->5cd25306ec86b8d6.0", "2018c2b6134a0c05.out0->cd9668db413ae61e.0", "2018c2b6134a0c05.out1->c81c38e5f70d7c98.1"]
 
 [[node]]
 guid = "b64eb56b2a60eda2"
@@ -127,8 +132,8 @@ connections = ["b64eb56b2a60eda2.as_lambda->df6e4aa3d0d8d2bc.0", "b64eb56b2a60ed
 [[node]]
 guid = "18cbc672fb22e68e"
 type = "expr"
-args = ["$0<0.001f"]
-position = [1923.26, 1493.73]
+args = ["$0<0f"]
+position = [1930.54, 1524.24]
 connections = ["18cbc672fb22e68e.out0->b64eb56b2a60eda2.1", "18cbc672fb22e68e.out0->b64eb56b2a60eda2.e"]
 
 [[node]]
@@ -200,12 +205,12 @@ guid = "e74cec1135c3a130"
 type = "decl_local"
 args = ["mixs", "f32"]
 position = [3702.59, 1442.63]
-connections = ["e74cec1135c3a130.out0->1a6c0c7662614047.0", "e74cec1135c3a130.bang0->a8da10815e6d03ff.bang_in0", "e74cec1135c3a130.out0->436d853ee8e34fa5.0"]
+connections = ["e74cec1135c3a130.out0->1a6c0c7662614047.0", "e74cec1135c3a130.bang0->a8da10815e6d03ff.bang_in0", "e74cec1135c3a130.out0->694aaecf19c1f260.value", "e74cec1135c3a130.out0->d67806c64d2c92a1.0", "e74cec1135c3a130.out0->809ab9a7f7fa1b7e.value"]
 
 [[node]]
 guid = "809ab9a7f7fa1b7e"
 type = "output_mix!"
-position = [3738.62, 2471.6]
+position = [3675.64, 2897.94]
 
 [[node]]
 guid = "e22ffceeeeebc676"
@@ -216,35 +221,22 @@ position = [1106.47, 690.426]
 [[node]]
 guid = "d48027929dca66a0"
 type = "decl_var"
-args = ["delay_line_pos", "s32"]
-position = [1107.75, 751.727]
-
-[[node]]
-guid = "0a536bc07ab8e6ba"
-type = "expr"
-args = ["$delay_line_pos", "mod($delay_line_pos+1,$delay_line_size)"]
-position = [3853.11, 2143.2]
-connections = ["0a536bc07ab8e6ba.post_bang->a34b262f215ea808.bang_in0", "0a536bc07ab8e6ba.out1->a34b262f215ea808.value", "0a536bc07ab8e6ba.out1->436d853ee8e34fa5.1", "0a536bc07ab8e6ba.out0->694aaecf19c1f260.0"]
+args = ["delay_line_pickups", "list<delay_line_pickup>"]
+position = [1107.75, 751.044]
 
 [[node]]
 guid = "a34b262f215ea808"
 type = "store!"
-args = ["$delay_line_pos"]
-position = [4447.05, 2205.49]
+args = ["$delay_line_current_pos", "mod($delay_line_current_pos+$delay_line_size-1,$delay_line_size)"]
+position = [3607.95, 2660.94]
+connections = ["a34b262f215ea808.bang0->694aaecf19c1f260.bang_in0"]
 
 [[node]]
 guid = "694aaecf19c1f260"
 type = "store!"
-args = ["$delay_line[$0]"]
-position = [3720.9, 2405.95]
+args = ["$delay_line[$delay_line_current_pos]"]
+position = [3614.54, 2749.59]
 connections = ["694aaecf19c1f260.bang0->809ab9a7f7fa1b7e.bang_in0"]
-
-[[node]]
-guid = "436d853ee8e34fa5"
-type = "expr"
-args = ["$0+$delay_line[$1]*0.7f"]
-position = [3794.02, 2334.26]
-connections = ["436d853ee8e34fa5.out0->809ab9a7f7fa1b7e.value", "436d853ee8e34fa5.out0->694aaecf19c1f260.value"]
 
 [[node]]
 guid = "a250677580c18180"
@@ -268,9 +260,9 @@ connections = ["ddaf4497489a54c2.bang0->45df349a6ae05f56.bang_in0"]
 [[node]]
 guid = "45df349a6ae05f56"
 type = "store!"
-args = ["$delay_line_size", "2048*16"]
-position = [785.327, 1265.73]
-connections = ["45df349a6ae05f56.bang0->f79f6fb421f321f0.bang_in0"]
+args = ["$delay_line_size", "48000"]
+position = [772.555, 1267.23]
+connections = ["45df349a6ae05f56.bang0->206c1a98c9f35e84.bang_in0"]
 
 [[node]]
 guid = "0e02c497002f40c2"
@@ -283,7 +275,7 @@ guid = "a8da10815e6d03ff"
 type = "lock!"
 args = ["$oscs_mutex"]
 position = [3500.01, 2030.75]
-connections = ["a8da10815e6d03ff.bang0->694aaecf19c1f260.bang_in0"]
+connections = ["a8da10815e6d03ff.bang0->2daf3b41cad9dd81.bang_in0"]
 
 [[node]]
 guid = "0352425ee9785174"
@@ -301,49 +293,42 @@ position = [1683.32, 681.704]
 guid = "scan_keys_node"
 type = "call!"
 args = ["$imgui_scan_piano_keys", "$klavie_down", "$klavie_up"]
-position = [4945.95, 1509.43]
+position = [5712.15, 1547.2]
 connections = ["scan_keys_node.bang0->4320923f2a319682.bang_in0"]
 
 [[node]]
 guid = "4320923f2a319682"
 type = "call!"
 args = ["$imgui_begin_fullscreen"]
-position = [4945.95, 1579.43]
-connections = ["4320923f2a319682.bang0->gui_slider_node.bang_in0"]
+position = [5713.95, 1629.79]
+connections = ["4320923f2a319682.bang0->8b8a56c7bab8adf9.bang_in0"]
 
 [[node]]
 guid = "gui_slider_node"
 type = "call!"
-args = ["$imgui_slider_int", "\"Delay Size\"", "$delay_line_size", "1", "48000"]
-position = [4945.95, 1652.43]
-connections = ["gui_slider_node.bang0->plot_delay_node.bang_in0"]
+args = ["$imgui_slider_int", "\"Delay Size\"", "$delay_line_current_pickup", "1", "47999"]
+position = [5690.88, 1989.2]
+connections = ["gui_slider_node.result->9206d27fa3bb76ab.condition", "gui_slider_node.bang0->1acdf1037055194e.bang_in0"]
 
 [[node]]
 guid = "expr_delay_ref"
 type = "expr"
 args = ["$delay_line"]
-position = [5122.24, 1727.07]
+position = [6315.29, 2667.69]
 connections = ["expr_delay_ref.out0->cast_delay_node.value"]
 
 [[node]]
 guid = "cast_delay_node"
 type = "cast"
 args = ["vector<f32>"]
-position = [5041.65, 1803.23]
-connections = ["cast_delay_node.out0->plot_delay_node.1", "cast_delay_node.out0->plot_delay_node.0"]
-
-[[node]]
-guid = "plot_delay_node"
-type = "call!"
-args = ["$imgui_plot_lines_fill", "\"Delay Line\"", "$0", "0", "$delay_line_size", "-1.0f", "1.0f", "\"\""]
-position = [4945.95, 1869.43]
-connections = ["plot_delay_node.bang0->gui_end_node.bang_in0"]
+position = [6234.7, 2743.84]
+connections = ["cast_delay_node.out0->plot_delay_node.1", "cast_delay_node.out0->c1b0d87a75392a15.0"]
 
 [[node]]
 guid = "gui_end_node"
 type = "call!"
 args = ["$imgui_end"]
-position = [4945.95, 1939.43]
+position = [6169.27, 2878.51]
 
 [[node]]
 guid = "c5373cf3d77e7979"
@@ -497,8 +482,8 @@ connections = ["vtick_void.as_lambda->store_vtick.value", "vtick_void.post_bang-
 [[node]]
 guid = "av_window_node"
 type = "call!"
-args = ["$av_create_window", "\"Klavier\"", "$audio_tick", "48000", "1", "$video_tick", "800", "600", "$on_quit"]
-position = [4808.51, 2495.54]
+args = ["$av_create_window", "\"Klavier\"", "$audio_tick", "48000", "1", "$video_tick", "800", "1600", "$on_quit"]
+position = [4779.56, 2764.88]
 
 [[node]]
 guid = "dcdb8bb52c9d14ef"
@@ -518,4 +503,309 @@ guid = "56eb5d29abcb9fb0"
 type = "void"
 position = [4965.91, 2377.32]
 connections = ["56eb5d29abcb9fb0.as_lambda->dcdb8bb52c9d14ef.value"]
+
+[[node]]
+guid = "bd15481989cbaa3a"
+type = "decl_type"
+args = ["delay_line_pickup", "pos:s32", "vol:f32", "vstep:f32"]
+position = [1153.31, 383.687]
+
+[[node]]
+guid = "2daf3b41cad9dd81"
+type = "lock!"
+args = ["$oscs_mutex"]
+position = [3601.64, 2532.73]
+connections = ["2daf3b41cad9dd81.bang0->a34b262f215ea808.bang_in0"]
+
+[[node]]
+guid = "b35fd008d6b6100f"
+type = "iterate"
+args = ["$delay_line_pickups"]
+position = [3817.29, 2449.46]
+connections = ["b35fd008d6b6100f.as_lambda->2daf3b41cad9dd81.fn"]
+
+[[node]]
+guid = "ca77dad65b3d1950"
+type = "decl_var"
+args = ["delay_line_current_pickup", "s32"]
+position = [1405.21, 917.44]
+
+[[node]]
+guid = "206c1a98c9f35e84"
+type = "store!"
+args = ["$delay_line_current_pickup", "2048*16"]
+position = [772.607, 1329.91]
+connections = ["206c1a98c9f35e84.bang0->ec6ffcb711115439.bang_in0"]
+
+[[node]]
+guid = "9206d27fa3bb76ab"
+type = "select"
+position = [5848.43, 2245.3]
+connections = ["9206d27fa3bb76ab.as_lambda->1acdf1037055194e.fn"]
+
+[[node]]
+guid = "1acdf1037055194e"
+type = "lock!"
+args = ["$oscs_mutex"]
+position = [5813.36, 2414.14]
+connections = ["1acdf1037055194e.bang0->c1b0d87a75392a15.bang_in0"]
+
+[[node]]
+guid = "d116faeafc0c0c14"
+type = "void"
+position = [5949.19, 2228.27]
+connections = ["d116faeafc0c0c14.out0->9206d27fa3bb76ab.if_false"]
+
+[[node]]
+guid = "5472979e72e8db80"
+type = "void"
+position = [6017.99, 2064.89]
+connections = ["5472979e72e8db80.out0->9206d27fa3bb76ab.if_true", "5472979e72e8db80.post_bang->7b8e252d763f78d1.bang_in0"]
+
+[[node]]
+guid = "6767a250ee848689"
+type = "decl_var"
+args = ["delay_line_current_pos", "s32"]
+position = [1406.62, 965.027]
+
+[[node]]
+guid = "3a87d8d224ed5166"
+type = "select"
+args = ["$0.vol<=0", "$2", "$1"]
+position = [3954.58, 2396.84]
+connections = ["3a87d8d224ed5166.as_lambda->b35fd008d6b6100f.fn"]
+
+[[node]]
+guid = "d67806c64d2c92a1"
+type = "store!"
+args = ["$0", "$0+$delay_line[$1]*$delay_line_feedback*$2.vol"]
+position = [4179.99, 2110.17]
+connections = ["d67806c64d2c92a1.bang0->5b3b280967b2fac7.bang_in0"]
+
+[[node]]
+guid = "8f7aea35cab2ee9e"
+type = "dup"
+position = [3932.44, 2087.28]
+connections = ["8f7aea35cab2ee9e.out0->5119d123a0e0d71a.key", "8f7aea35cab2ee9e.out0->3a87d8d224ed5166.0", "8f7aea35cab2ee9e.out0->eeb18675f4e4412d.value"]
+
+[[node]]
+guid = "5119d123a0e0d71a"
+type = "erase"
+args = ["$delay_line_pickups"]
+position = [4012.88, 2339.92]
+connections = ["5119d123a0e0d71a.out0->3a87d8d224ed5166.2"]
+
+[[node]]
+guid = "eeb18675f4e4412d"
+type = "next"
+position = [3864.86, 2250.46]
+connections = ["eeb18675f4e4412d.out0->3a87d8d224ed5166.1"]
+
+[[node]]
+guid = "92117e1bc86bf41c"
+type = "expr"
+args = ["mod($delay_line_current_pos+$0.pos,$delay_line_size)"]
+position = [4225.63, 1963.38]
+connections = ["92117e1bc86bf41c.out0->d67806c64d2c92a1.1"]
+
+[[node]]
+guid = "5b3b280967b2fac7"
+type = "store!"
+args = ["$0.vol", "$1"]
+position = [4466.7, 2292.15]
+
+[[node]]
+guid = "834d5d43e4cf0405"
+type = "select"
+args = ["$0<1", "$0", "1.0f"]
+position = [4527.68, 2215.37]
+connections = ["834d5d43e4cf0405.out0->5b3b280967b2fac7.1"]
+
+[[node]]
+guid = "d5a191dc050cfe1f"
+type = "expr"
+args = ["$0.vol+$0.vstep"]
+position = [4505.97, 2169.35]
+connections = ["d5a191dc050cfe1f.out0->834d5d43e4cf0405.0"]
+
+[[node]]
+guid = "7b8e252d763f78d1"
+type = "iterate!"
+args = ["$delay_line_pickups"]
+position = [6114.12, 2243.71]
+connections = ["7b8e252d763f78d1.bang0->7d3e6dbbae1533bd.bang_in0"]
+
+[[node]]
+guid = "d46b4331ce55ae4c"
+type = "dup"
+position = [6264.27, 2041.63]
+connections = ["d46b4331ce55ae4c.out0->220e26812eab0cf1.value", "d46b4331ce55ae4c.out0->204dc161563cf1f2.0"]
+
+[[node]]
+guid = "220e26812eab0cf1"
+type = "next"
+position = [6262.57, 2121.22]
+connections = ["220e26812eab0cf1.post_bang->204dc161563cf1f2.bang_in0", "220e26812eab0cf1.as_lambda->7b8e252d763f78d1.fn"]
+
+[[node]]
+guid = "204dc161563cf1f2"
+type = "store!"
+args = ["$0.vstep", "-0.0001f"]
+position = [6406.51, 2144.37]
+
+[[node]]
+guid = "7d3e6dbbae1533bd"
+type = "append!"
+args = ["$delay_line_pickups", "$0"]
+position = [6128.23, 2475.15]
+
+[[node]]
+guid = "d51b80b32a6cf29a"
+type = "new"
+args = ["delay_line_pickup"]
+position = [6179.03, 2396.68]
+connections = ["d51b80b32a6cf29a.out0->7d3e6dbbae1533bd.0"]
+
+[[node]]
+guid = "f19cab11e421e241"
+type = "expr"
+args = ["$delay_line_current_pickup", "0.0f", "0.0001f"]
+position = [6214.59, 2320.48]
+connections = ["f19cab11e421e241.out0->d51b80b32a6cf29a.pos", "f19cab11e421e241.out1->d51b80b32a6cf29a.vol", "f19cab11e421e241.out2->d51b80b32a6cf29a.vstep"]
+
+[[node]]
+guid = "c44bd2ee123ef9a5"
+type = "expr"
+args = ["$0"]
+position = [3951.35, 1933.59]
+connections = ["c44bd2ee123ef9a5.post_bang->d67806c64d2c92a1.bang_in0", "c44bd2ee123ef9a5.out0->8f7aea35cab2ee9e.value", "c44bd2ee123ef9a5.out0->92117e1bc86bf41c.0", "c44bd2ee123ef9a5.out0->d5a191dc050cfe1f.0", "c44bd2ee123ef9a5.out0->5b3b280967b2fac7.0", "c44bd2ee123ef9a5.out0->d67806c64d2c92a1.2"]
+
+[[node]]
+guid = "c1b0d87a75392a15"
+type = "call!"
+args = ["$imgui_plot_lines_fill_slice", "\"Delay OSC\"", "$0", "$delay_line_current_pos", "$delay_line_osc", "-1.0f", "1.0f", "\"\""]
+position = [6158.96, 2802.24]
+connections = ["c1b0d87a75392a15.bang0->gui_end_node.bang_in0"]
+
+[[node]]
+guid = "764a854aeaa4d3f1"
+type = "call!"
+args = ["$imgui_slider_int", "\"OSC Size\"", "$delay_line_osc", "512", "48000"]
+position = [5718.96, 1936.33]
+connections = ["764a854aeaa4d3f1.bang0->gui_slider_node.bang_in0"]
+
+[[node]]
+guid = "e7bf023a6bc613e5"
+type = "decl_var"
+args = ["delay_line_osc", "s32"]
+position = [1341.98, 1109.87]
+
+[[node]]
+guid = "ec6ffcb711115439"
+type = "store!"
+args = ["$delay_line_osc", "512"]
+position = [783.501, 1392.33]
+connections = ["ec6ffcb711115439.bang0->4e50b166123c14ae.bang_in0"]
+
+[[node]]
+guid = "89a3f4ba55dc5d23"
+type = "decl_var"
+args = ["delay_line_feedback", "f32"]
+position = [1408.99, 1014.61]
+
+[[node]]
+guid = "4e50b166123c14ae"
+type = "store!"
+args = ["$delay_line_feedback", "0.7f"]
+position = [778.834, 1451.82]
+connections = ["4e50b166123c14ae.bang0->711bab2e7dc0868d.bang_in0"]
+
+[[node]]
+guid = "8b8a56c7bab8adf9"
+type = "call!"
+args = ["$imgui_slider_float", "\"OSC Feedback\"", "$delay_line_feedback", "0f", "0.97f"]
+position = [5714.72, 1708.33]
+connections = ["8b8a56c7bab8adf9.bang0->112acf275a093766.bang_in0"]
+
+[[node]]
+guid = "21d86e04e557d878"
+type = "select"
+args = ["$0>1f", "1f", "$0"]
+position = [2280.39, 1567.89]
+connections = ["21d86e04e557d878.out0->3e4a660fc6f1a8d2.1"]
+
+[[node]]
+guid = "77b77fd15cd5f731"
+type = "expr"
+args = ["$0.a+$0.astep"]
+position = [2240.65, 1507.66]
+connections = ["77b77fd15cd5f731.out0->21d86e04e557d878.0"]
+
+[[node]]
+guid = "a343bacc2d4bc4e8"
+type = "expr"
+args = ["1f/(48f*$synth_attack)"]
+position = [1939.38, 1942.79]
+connections = ["a343bacc2d4bc4e8.out0->df6e4aa3d0d8d2bc.astep"]
+
+[[node]]
+guid = "211d03eff58a90e4"
+type = "decl_var"
+args = ["synth_attack", "f32"]
+position = [1781.81, 1027]
+
+[[node]]
+guid = "fc7f234d25e31336"
+type = "decl_var"
+args = ["synth_release", "f32"]
+position = [1781.12, 1079.59]
+
+[[node]]
+guid = "711bab2e7dc0868d"
+type = "store!"
+args = ["$synth_release", "50f"]
+position = [777.056, 1514.71]
+connections = ["711bab2e7dc0868d.bang0->71789115327b6c3f.bang_in0"]
+
+[[node]]
+guid = "71789115327b6c3f"
+type = "store!"
+args = ["$synth_attack", "25f"]
+position = [772.951, 1566.02]
+connections = ["71789115327b6c3f.bang0->f79f6fb421f321f0.bang_in0"]
+
+[[node]]
+guid = "112acf275a093766"
+type = "call!"
+args = ["$imgui_slider_float", "\"Synth Attack\"", "$synth_attack", "1f", "5000f"]
+position = [5713.83, 1783.87]
+connections = ["112acf275a093766.bang0->053599358a362d8a.bang_in0"]
+
+[[node]]
+guid = "053599358a362d8a"
+type = "call!"
+args = ["$imgui_slider_float", "\"Synth Release\"", "$synth_release", "1f", "5000f"]
+position = [5724.35, 1838.72]
+connections = ["053599358a362d8a.bang0->764a854aeaa4d3f1.bang_in0"]
+
+[[node]]
+guid = "eae642918df4e6b5"
+type = "expr"
+args = ["$0.p+sin($0.p/51f)"]
+position = [1779.4, 1356.8]
+connections = ["eae642918df4e6b5.out0->c81c38e5f70d7c98.0"]
+
+[[node]]
+guid = "5cd25306ec86b8d6"
+type = "expr"
+args = ["$0.p+sin($0.p/42f)"]
+position = [1834.47, 1395.57]
+connections = ["5cd25306ec86b8d6.out0->c81c38e5f70d7c98.2"]
+
+[[node]]
+guid = "cd9668db413ae61e"
+type = "expr"
+args = ["$0.p+sin($0.p/75f)"]
+position = [1911.79, 1425.74]
+connections = ["cd9668db413ae61e.out0->c81c38e5f70d7c98.3"]
 

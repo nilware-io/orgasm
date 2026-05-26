@@ -159,6 +159,19 @@ void imgui_plot_lines_fill(std::string label, std::vector<f32>& values, s32 offs
                      scale_min, scale_max, avail);
 }
 
+void imgui_plot_lines_fill_slice(std::string label, std::vector<f32>& values, s32 offset, s32 count, f32 scale_min, f32 scale_max, std::string overlay) {
+    auto avail = ImGui::GetContentRegionAvail();
+
+    std::vector<f32> temp;
+    temp.insert(temp.end(), values.begin() + offset, values.end());
+    temp.insert(temp.end(), values.begin(), values.begin() + offset);
+
+    int safe_count = std::clamp(count, 0, (int)temp.size());
+    ImGui::PlotLines(label.c_str(), temp.data(), safe_count, 0,
+                     overlay.empty() ? nullptr : overlay.c_str(),
+                     scale_min, scale_max, avail);
+}
+
 
 // Popups
 void imgui_open_popup(std::string id) {
