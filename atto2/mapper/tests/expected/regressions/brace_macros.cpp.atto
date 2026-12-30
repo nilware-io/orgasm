@@ -1,0 +1,11 @@
+atto 2
+unit brace_macros.cpp
+
+note // Braces of a type from macros: the type is closed, and counted as such.
+pp #define BEGIN {
+pp #define END }
+pp #define WHOLE(n) struct n { int a; }
+raw struct M BEGIN int a; END;
+raw enum N BEGIN x, y END;
+mac WHOLE(P);
+var WHOLE(Q) q

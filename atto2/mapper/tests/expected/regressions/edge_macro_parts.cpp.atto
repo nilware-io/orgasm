@@ -1,0 +1,26 @@
+atto 2
+unit edge_macro_parts.cpp
+
+pp #define WRAP(...) __VA_ARGS__
+decl int k(int)
+var int q = WRAP([] { int i = 1; return i; }())
+fn void f(int x)
+  mac WRAP(if (x) { k(1); k(2); })
+  do k(1)
+  note< /* a */
+  note< /* b */
+  do k(2)
+  if~ (x)
+    do k(1)
+    note< // c
+  else~
+    note // d
+    do k(2)
+  do x ? k(1)
+  | : k(2)
+pp #define OPEN {
+pp #define SHUT }
+raw void m() OPEN k(1); SHUT
+fn void n(int x)
+  if~ (x)
+    raw OPEN k(1); SHUT

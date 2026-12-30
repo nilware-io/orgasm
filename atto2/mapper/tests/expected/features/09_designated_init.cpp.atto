@@ -1,0 +1,13 @@
+atto 2
+unit 09_designated_init.cpp
+
+type struct In
+  var int a
+  var int b
+type struct Out
+  var int x
+  var In in
+  var int y = 7
+var Out o1{.x = 1, .in = {.a = 2, .b = 3}}
+var Out o2 = {.x = 1, .in{4, 5}}
+var Out o3{1, {2, 3}, 4}

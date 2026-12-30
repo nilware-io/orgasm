@@ -1,0 +1,38 @@
+design rev_forwards type_targ list<float, char, int>: solved list<float, char, int> [as written]
+tuned rev_forwards type_targ list<float, char, int>: solved list<float, char, int> [as written]
+design rev_backwards type_targ list<float, char, int>: open list<?, ?, ?, ?..>
+tuned rev_backwards type_targ list<float, char, int>: open list<?, ?, ?, ?..>
+design turn_backwards type_targ list<float, char, int>: solved list<float, char, int> [as written]
+tuned turn_backwards type_targ list<float, char, int>: solved list<float, char, int> [as written]
+design turn_middle_open type_targ float: solved float [as written]
+design turn_middle_open type_targ int: solved int [as written]
+tuned turn_middle_open type_targ float: solved float [as written]
+tuned turn_middle_open type_targ int: solved int [as written]
+design soa_backwards type_targ list<float, int>: solved list<float, int> [as written]
+tuned soa_backwards type_targ list<float, int>: solved list<float, int> [as written]
+design aos_backwards type_targ list<std::vector<float>, std::vector<int>>: solved list<std::vector<float, std::allocator<float>>, std::vector<int, std::allocator<int>>> [as written]
+tuned aos_backwards type_targ list<std::vector<float>, std::vector<int>>: solved list<std::vector<float, std::allocator<float>>, std::vector<int, std::allocator<int>>> [as written]
+design rev_soa_backwards type_targ list<int, float>: open list<?, ?, ?..>
+tuned rev_soa_backwards type_targ list<int, float>: open list<?, ?, ?..>
+design len_is_3 type_targ list<int, char, float>: open list<?, ?, ?>
+tuned len_is_3 type_targ list<int, char, float>: open list<?, ?, ?>
+design count_is_3 type_targ list<int, char, float>: open list<?, ?, ?>
+tuned count_is_3 type_targ list<int, char, float>: open list<?, ?, ?>
+design signed_len_is_3 type_targ list<int, char, float>: open list<?, ?, ?, ?..>
+tuned signed_len_is_3 type_targ list<int, char, float>: open list<?, ?, ?, ?..>
+design n_plus_1_is_5 targ float: solved float [as written]
+design n_plus_1_is_5 value_targ 4: solved 4 [as written]
+tuned n_plus_1_is_5 targ float: solved float [as written]
+tuned n_plus_1_is_5 value_targ 4: solved 4 [as written]
+design strip_is_int type_targ int*: open
+tuned strip_is_int type_targ int*: open
+design element_is_float type_targ std::vector<float>: solved std::vector<float, std::allocator<float>> [as written]
+tuned element_is_float type_targ std::vector<float>: solved std::vector<float, std::allocator<float>> [as written]
+design floats_backwards type_targ list<int, float>: open list<?, ?..>
+tuned floats_backwards type_targ list<int, float>: open list<?, ?..>
+design enable_if_backwards type_targ float: solved float [as written]
+tuned enable_if_backwards type_targ float: solved float [as written]
+design unique_backwards targ list<int>: solved list<int> [as written]
+tuned unique_backwards targ list<int>: solved list<int> [as written]
+design two_calls type_targ list<int>: solved list<int> [as written]
+tuned two_calls type_targ list<int>: solved list<int> [as written]

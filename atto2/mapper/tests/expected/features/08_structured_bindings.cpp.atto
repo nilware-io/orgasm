@@ -1,0 +1,18 @@
+atto 2
+unit 08_structured_bindings.cpp
+
+type struct P
+  var int a
+  var float b
+fn int f()
+  let P p{1, 2.f}
+  let auto [x, y] = p
+  let auto& [rx, ry] = p
+  let int a3[3] = {1, 2, 3}
+  let const auto& [q, r, s] = a3
+  let P ps[2]{}
+  for (auto [m, n] : ps)
+    do x += m
+  if~ (auto [u, v] = p; u)
+    do x += u
+  return x + rx + q

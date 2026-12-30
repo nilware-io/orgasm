@@ -1,0 +1,198 @@
+atto 2
+unit edge_layout.cpp
+
+note // first
+note /* block
+|=     keeps   its bytes */
+var int before
+note< // t1
+
+pp #define LONG(a, b)
+| do { a; /* c */
+| b; } while (0)
+note< // trailing
+pp #define EMPTY
+type typedef struct
+  var int a, *b
+tail pair_t, *pair_p
+type typedef enum E0
+  val e0a
+  val e0b = 3
+tail E0
+type struct
+  var int q
+tail anon
+note< /* mid */
+type struct outer
+  type struct
+    var int in
+  tail x, y
+  type union
+    var int u
+    var float f
+  type, enum
+    val K = 1
+  var struct fwd *p
+  fn friend bool operator==(const outer&, const outer&)
+    return true
+  var int b1 : 3, : 2, b2 : 1
+type enum
+  val A1
+  note< // one
+  val A2
+  note< /* two */
+  val A3
+  note< // three
+pp #define XS X(p1) X(p2)
+type enum xs
+  pp #define X(a) a,
+  mac XS
+  pp #undef X
+  val X_last
+type enum ys
+  val Y0
+  pp #ifdef NOPE
+  off , Y1
+  pp #endif
+decl extern "C" int c1(int)
+ns extern "C"
+  decl int c2(int)
+ns namespace a::b
+  ns inline namespace v1
+    var int z
+note< // namespace a::b
+ns namespace
+  var int hid
+var const char* s1 = R"x(
+|=  raw @k3f9   
+|=| pipe
+|=#not a directive
+|=)x", *s2 = "a" "b" /* in */ "c"
+var int $$dollar = 1, f$$x = $$dollar
+decl int g(int)
+decl int g2(int, int)
+fn int f(int x)
+  note< // head
+  note // brace
+  let int y = g(x)
+  note< // why
+  if (x > 0 // positive
+  | )
+    return y
+  elif~ (x)
+    note< // after
+
+    note // otherwise
+    note /* k */
+    note< /*l*/
+    note< // m
+    do g(1)
+  else
+    if~ (y)
+      do g(2)
+  if~ (x)
+    if~ (y)
+      do g(1)
+    else~
+      do g(2)
+  if (x)
+    if~ (y)
+      do g(1)
+  else~
+    do g(2)
+  repeat~ while (x-- > 0)
+    do g(3)
+  note< // dw
+  repeat while (/*c*/ x-- > 0 /*d*/)
+    do g(3)
+    note< /*a*/
+    note< /*b*/
+  note< /*e*/
+  mac LONG(g(1), g(2));
+  for~ (;;)
+    break
+  for (int i = 0, *p = &x; i < 3; ++i)
+    continue
+  while (int k = g(1))
+    do x = k
+  switch (x)
+    case 1
+    case 2
+    block
+      do g(1)
+    attr [[fallthrough]]
+    nop
+    case 3 ... 5
+    do g(2)
+    break
+    default
+    nop
+  switch~ (x)
+    case 9
+    do g(3)
+  if~ (x)
+    attr [[likely]]
+    block
+      do g(1)
+  else~
+    attr [[unlikely]]
+    do g(2)
+  if~ (x)
+    label lab
+    block
+      do g(1)
+  let [[maybe_unused]] int un = 0
+  type struct loc
+    var int a
+  tail l1{1}, *l2 = &l1
+  use using I = int
+  use typedef int J
+  decl static_assert(true)
+  decl int fwd(int)
+  decl struct later
+  goto lab
+  label end
+  return /*rc*/ x
+  note< /*rd*/
+fn void nothing()
+  return
+  note< /* only */
+fn void lams()
+  let auto a = [](int i) {...}(3) + [] { return 1; }()
+    lam
+      let int j = i
+      return j
+  if (auto q = [&] {...}(); q)
+    lam
+      for (;;)
+      return 1
+    do g(q)
+  let auto n = [](auto f) { return f([] {...}); }
+    lam
+      do g(1)
+      do g(2)
+      return 3
+  let auto m = [] { /* empty */ }
+  let auto o = [] { g(1); // tail
+  | }
+  do g2(1, // one
+  | 2)
+  note< // two
+  repeat while ([]{...}())
+    lam
+      do g(1)
+      return 0
+    do a++
+type struct T3
+  var int x, w
+  fn T3() try : x(1), w([]{...}())
+    lam
+      let int i = 1
+      return i
+    do g(1)
+  catch (int)
+    do g(2)
+  catch (...)
+  decl ~T3() = default
+  decl explicit(true) operator int() const&
+decl template <class T> requires requires(T a) { a + a;  } struct cs

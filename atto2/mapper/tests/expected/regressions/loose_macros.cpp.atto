@@ -1,0 +1,46 @@
+atto 2
+unit loose_macros.cpp
+
+pp #define WARN_PUSH(x)
+pp #define WARN_POP()
+pp #define MATCHER(n)
+| struct n##_t { bool match(int a) const; };
+| inline n##_t n() { return {}; }
+| inline bool n##_t::match(int a) const
+decl int g(int)
+mac WARN_PUSH(4251
+| /* class needs a comment */)
+
+pp #ifdef NEVER
+pp #endif
+ns namespace a
+  type struct s
+    var int x
+mac WARN_POP()
+note< // 4251
+
+pp #ifndef NEVER
+pp #define NEVER
+pp #endif
+ns namespace b
+  var int y
+mac WARN_PUSH(1)
+mac WARN_POP()
+note< /* both */
+pp #undef NEVER
+var int z
+mac+ MATCHER(is_empty)
+  if (a)
+    return true
+  return g(a)
+fn int f(int x)
+  mac WARN_PUSH(1)
+  if (x)
+    do WARN_POP() g(1)
+  mac WARN_PUSH(2)
+  return x
+fn int h(int x)
+  raw if (x) WARN_POP() return 1;
+  while~ (x)
+    do WARN_POP() x--
+  return 0

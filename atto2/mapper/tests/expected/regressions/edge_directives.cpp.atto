@@ -1,0 +1,106 @@
+atto 2
+unit edge_directives.cpp
+
+include <vector>
+note< /* v */
+include <map>
+note< // m
+include "e2.h"
+pp #if 1
+note< /* cond */
+note< // why
+var int on
+pp #else
+note< // not
+off int off = 'x; don't /* stays
+|=   here */
+|=#  if A
+|=  nested
+|=#  endif
+pp #endif
+note< // end
+pp #if defined(ZZ) ||
+| defined(YY)
+
+off first
+|=
+|=  second
+pp #elif 1
+var int elif_on
+pp #endif
+fn template <class T> T id(T t)
+  return t
+decl template int id<int>(int)
+decl template struct std::vector<int>
+var int after
+pp #define API __attribute__((visibility("default")))
+pp #define NS_B namespace lib { inline namespace v2 {
+pp #define NS_E } }
+decl API int api()
+fn API void body()
+mac NS_B
+decl int inside()
+note< // c
+mac NS_E
+pp #define CHECK(x) if (!(x)) throw 1
+pp #define FOREVER for (;;)
+pp #define FN(n) void n()
+pp #define DECL(x) int x
+pp #define RET return 3
+fn void u(int v)
+  mac CHECK(v);
+  mac+ FOREVER
+    if~ (v)
+      mac CHECK(v > 1);
+    break
+  mac~ FOREVER
+    do v++
+  let DECL(k) = 2
+  mac DECL(kk);
+  do id([&]{...})
+    lam
+      do v = 1
+      do v = 2
+mac+ FN(named)
+  do u(1)
+fn int r()
+  mac RET;
+raw int multi(int a
+|=#ifdef Q
+|= , int b
+|=#endif
+|= ) { return a; }
+var int tern = 1 ? 2 : 3
+raw int arr[] = { 1, 2,
+|=#ifdef Q
+|=  3,
+|=#endif
+|=};
+nop
+fn void st()
+  let int z = ({ int q = 1; q; })
+  do (void)z
+  raw asm("nop");
+  if constexpr (true)
+  else
+  if consteval
+    do z = 1
+  else
+    do z = 2
+  if (constexpr int c = 3; c > 2)
+type class V
+  access public
+  decl V()
+  access private
+  var int p
+  access protected
+  decl virtual void f() = 0
+  decl void n() const noexcept
+  var int d = [] {...}()
+    lam
+      let int i = 0
+      return i
+fn V::V() : p{1}
+  if (p)
+  note< // x
+  note // y

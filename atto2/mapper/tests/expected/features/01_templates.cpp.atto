@@ -1,0 +1,26 @@
+atto 2
+unit 01_templates.cpp
+
+type template <typename T, int N = 4> struct Buf
+  var T data[N]
+  var static constexpr int size = N
+fn template <class T> T twice(T v)
+  return v + v
+type template <template <class> class C, class T> struct Wrap
+  var C<T> inner
+type template <class T> struct Box
+  var T v
+  fn Box(T x) : v(x)
+decl template <class T> Box(T*) -> Box<T>
+use template <class T> using Ptr = T*
+var template <class T> constexpr T zero = T(0)
+type template <class T> struct Dep
+  use using type = typename T::value_type
+  fn void f(T t)
+    do t.template g<int>()
+decl extern template int twice<int>(int)
+decl template int twice<int>(int)
+fn int use()
+  let Buf<int> b{}
+  let Ptr<int> p = b.data
+  return twice(b.size) + zero<int> + Box{3}.v + *p

@@ -1,0 +1,45 @@
+atto 2
+unit empty_macros.cpp
+
+pp #define NOTHING(x)
+pp #define ANNOTATE
+pp #define DECLARE(n) int n
+pp #define BOTH(a, b) int a; int b
+pp #define VALUES(X) X(p) X(q)
+pp #define ONE(n) n,
+mac NOTHING(1);
+var NOTHING(2) int a
+var ANNOTATE int b
+mac DECLARE(c);
+mac BOTH(d, e);
+type struct s
+  fn void f()
+  nop
+  var int x
+  nop
+  mac NOTHING(3);
+  decl NOTHING(4)
+  | ANNOTATE void g()
+  mac NOTHING(5)
+type enum class en
+  mac VALUES(ONE)
+  val z
+type, enum class en2
+  val y
+  mac VALUES(ONE)
+fn void f(int x)
+  mac NOTHING(6);
+  do NOTHING(7) x++
+  if~ (x)
+    mac NOTHING(8);
+  if~ (x)
+    do NOTHING(9) x++
+  else~
+    mac NOTHING(10);
+  let DECLARE(q) = 1
+  mac DECLARE(r);
+  nop
+  nop
+  mac NOTHING(11)
+ns namespace n
+nop

@@ -1,0 +1,27 @@
+atto 2
+unit 18_attributes.cpp
+
+decl [[nodiscard("use it")]] int f()
+decl [[deprecated]] void old()
+decl [[noreturn]] void die()
+type struct E
+type struct H
+  var [[no_unique_address]] E e
+  var int x
+fn int g([[maybe_unused]] int a)
+  if~ (a > 1)
+    attr [[likely]]
+    block
+      return 1
+  else~
+    attr [[unlikely]]
+    block
+      return 0
+fn [[gnu::always_inline]] inline int h()
+  return 1
+var [[vendor::unknown]] int z
+fn void lp(int n)
+  attr [[clang::loop_hint]]
+  nop
+  attr [[assume(n > 0)]]
+  nop

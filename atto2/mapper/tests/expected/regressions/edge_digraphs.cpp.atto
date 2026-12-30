@@ -1,0 +1,20 @@
+atto 2
+unit edge_digraphs.cpp
+
+decl void g(int)
+raw void f() <% g(1); %>
+var int a<:3:>
+fn void h(int x)
+  if~ (x)
+    let int y = 3
+  if~ (x)
+    use typedef int Q
+  for~ (;;)
+    if~ (x)
+      while~ (x)
+        do g(1)
+    else~
+      do g(2)
+  block
+    nop
+  nop
