@@ -11,6 +11,8 @@ given. (c) Without these parameters own code passes one criterion that it fails 
 
 Every number was measured with this program, 12 processes at a time, Clang 23.1.8, C++20. Terms are those of `../docs/design.md`, section C.
 
+`STRICT.md` repeats these runs on text in which every silent C++ conversion is marked.
+
 ## Stop criteria
 
 Frozen rules, 20 shuffles. *Own* is `src` of this repository, on which the rules were made; *held-out* is code

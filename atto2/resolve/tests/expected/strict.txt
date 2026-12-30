@@ -1,0 +1,368 @@
+repaired average local sum: solved float [as written]
+trusting average local sum: solved float [as written]
+bare average local sum: several | float
+target average local sum: solved float [as written]
+source average local sum: solved float [as written]
+linked average local sum: several | float
+forgotten average local sum: several | float | int | unsigned long
+nocheck average local sum: several | float
+repaired depth_of local depth: several | int | long
+trusting depth_of local depth: solved int [as written]
+bare depth_of local depth: solved int [as written]
+target depth_of local depth: solved int [as written]
+source depth_of local depth: solved int [as written]
+linked depth_of local depth: solved int [as written]
+forgotten depth_of local depth: several | int | long
+nocheck depth_of local depth: solved int [as written]
+repaired lengths local m: several | int | unsigned long
+repaired lengths local open: solved unsigned long [not as written]
+trusting lengths local m: solved int [as written]
+trusting lengths local open: open
+bare lengths local m: solved int [as written]
+bare lengths local open: open
+target lengths local m: solved int [as written]
+target lengths local open: solved int [as written]
+source lengths local m: solved int [as written]
+source lengths local open: solved int [as written]
+linked lengths local m: solved int [as written]
+linked lengths local open: open
+forgotten lengths local m: several | int | unsigned long
+forgotten lengths local open: solved unsigned long [not as written]
+nocheck lengths local m: solved int [as written]
+nocheck lengths local open: open
+repaired interface local status: solved StatusPrinter * [not as written]
+trusting interface local status: solved Status * [as written]
+bare interface local status: solved Status * [as written]
+target interface local status: solved Status * [as written]
+source interface local status: solved Status * [as written]
+linked interface local status: solved Status * [as written]
+forgotten interface local status: several | Status * | StatusPrinter * | const StatusPrinter *
+nocheck interface local status: solved Status * [as written]
+repaired config local config: solved const char * [not as written]
+trusting config local config: solved std::basic_string<char, std::char_traits<char>, std::allocator<char>> [as written]
+bare config local config: solved std::basic_string<char, std::char_traits<char>, std::allocator<char>> [as written]
+target config local config: solved std::basic_string<char, std::char_traits<char>, std::allocator<char>> [as written]
+source config local config: solved std::basic_string<char, std::char_traits<char>, std::allocator<char>> [as written]
+linked config local config: solved std::basic_string<char, std::char_traits<char>, std::allocator<char>> [as written]
+forgotten config local config: several | const char * | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+nocheck config local config: solved std::basic_string<char, std::char_traits<char>, std::allocator<char>> [as written]
+repaired iterators local it: solved std::_Rb_tree_const_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [as written]
+repaired iterators local other: solved std::_Rb_tree_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [not as written]
+trusting iterators local it: solved std::_Rb_tree_const_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [as written]
+trusting iterators local other: open
+bare iterators local it: solved std::_Rb_tree_const_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [as written]
+bare iterators local other: open
+target iterators local it: solved std::_Rb_tree_const_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [as written]
+target iterators local other: solved std::_Rb_tree_const_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [as written]
+source iterators local it: solved std::_Rb_tree_const_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [as written]
+source iterators local other: solved std::_Rb_tree_const_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [as written]
+linked iterators local it: solved std::_Rb_tree_const_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [as written]
+linked iterators local other: open
+forgotten iterators local it: solved std::_Rb_tree_const_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [as written]
+forgotten iterators local other: solved std::_Rb_tree_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [not as written]
+nocheck iterators local it: solved std::_Rb_tree_const_iterator<std::pair<const std::basic_string<char, std::char_traits<char>, std::allocator<char>>, Pool *>> [as written]
+nocheck iterators local other: open
+repaired literals local a: solved int [as written]
+repaired literals local b: solved double [as written]
+repaired literals local c: solved char [as written]
+repaired literals local d: solved bool [as written]
+trusting literals local a: solved int [as written]
+trusting literals local b: solved double [as written]
+trusting literals local c: solved char [as written]
+trusting literals local d: solved bool [as written]
+bare literals local a: solved int [as written]
+bare literals local b: solved double [as written]
+bare literals local c: solved char [as written]
+bare literals local d: solved bool [as written]
+target literals local a: solved int [as written]
+target literals local b: solved double [as written]
+target literals local c: solved char [as written]
+target literals local d: solved bool [as written]
+source literals local a: solved int [as written]
+source literals local b: solved double [as written]
+source literals local c: solved char [as written]
+source literals local d: solved bool [as written]
+linked literals local a: solved int [as written]
+linked literals local b: solved double [as written]
+linked literals local c: solved char [as written]
+linked literals local d: solved bool [as written]
+forgotten literals local a: solved int [as written]
+forgotten literals local b: solved double [as written]
+forgotten literals local c: solved char [as written]
+forgotten literals local d: solved bool [as written]
+nocheck literals local a: solved int [as written]
+nocheck literals local b: solved double [as written]
+nocheck literals local c: solved char [as written]
+nocheck literals local d: solved bool [as written]
+repaired same_pair local a: several | char | int
+repaired same_pair local b: solved int [not as written]
+trusting same_pair local a: solved char [as written]
+trusting same_pair local b: solved unsigned char [as written]
+bare same_pair local a: solved char [as written]
+bare same_pair local b: several | unsigned char
+target same_pair local a: solved char [as written]
+target same_pair local b: solved unsigned char [as written]
+source same_pair local a: solved char [as written]
+source same_pair local b: solved unsigned char [as written]
+linked same_pair local a: solved char [as written]
+linked same_pair local b: several | unsigned char
+forgotten same_pair local a: several | char | int
+forgotten same_pair local b: several | int | unsigned char
+nocheck same_pair local a: solved char [as written]
+nocheck same_pair local b: several | unsigned char
+repaired exact_param param n: several | int | long
+trusting exact_param param n: solved int [as written]
+bare exact_param param n: solved int [as written]
+target exact_param param n: solved int [as written]
+source exact_param param n: solved int [as written]
+linked exact_param param n: solved int [as written]
+forgotten exact_param param n: several | int | long
+nocheck exact_param param n: solved int [as written]
+repaired labels_param param c: open
+trusting labels_param param c: solved char [as written]
+bare labels_param param c: solved char [as written]
+target labels_param param c: solved char [as written]
+source labels_param param c: solved char [as written]
+linked labels_param param c: solved char [as written]
+forgotten labels_param param c: solved char [as written]
+nocheck labels_param param c: solved char [as written]
+repaired overload_param param d: several | double | int | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+trusting overload_param param d: several | double | int | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+bare overload_param param d: several | double | int | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+target overload_param param d: several | double | int | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+source overload_param param d: several | double | int | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+linked overload_param param d: several | double | int | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+forgotten overload_param param d: several | double | int | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+nocheck overload_param param d: several | double | int | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+repaired overload_marked_param param f: several | double | int | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+trusting overload_marked_param param f: open
+bare overload_marked_param param f: open
+target overload_marked_param param f: open
+source overload_marked_param param f: solved float [as written]
+linked overload_marked_param param f: open
+forgotten overload_marked_param param f: several | double | int | std::basic_string<char, std::char_traits<char>, std::allocator<char>>
+nocheck overload_marked_param param f: open
+repaired result_param param x: open
+repaired result_param param y: open
+repaired result_param param out: open
+trusting result_param param x: open
+trusting result_param param y: open
+trusting result_param param out: open
+bare result_param param x: open
+bare result_param param y: open
+bare result_param param out: open
+target result_param param x: open
+target result_param param y: open
+target result_param param out: open
+source result_param param x: open
+source result_param param y: open
+source result_param param out: open
+linked result_param param x: open
+linked result_param param y: open
+linked result_param param out: open
+forgotten result_param param x: open
+forgotten result_param param y: open
+forgotten result_param param out: open
+nocheck result_param param x: open
+nocheck result_param param y: open
+nocheck result_param param out: open
+repaired sum_known local out: solved float [as written]
+trusting sum_known local out: solved float [as written]
+bare sum_known local out: solved float [as written]
+target sum_known local out: solved float [as written]
+source sum_known local out: solved float [as written]
+linked sum_known local out: solved float [as written]
+forgotten sum_known local out: solved float [as written]
+nocheck sum_known local out: solved float [as written]
+repaired either local read: solved Pool * [as written]
+repaired either local changed: solved Pool * [as written]
+repaired either local fixed: solved const Pool * [as written]
+trusting either local read: several | Pool * | const Pool *
+trusting either local changed: solved Pool * [as written]
+trusting either local fixed: solved const Pool * [as written]
+bare either local read: several | Pool * | const Pool *
+bare either local changed: solved Pool * [as written]
+bare either local fixed: solved const Pool * [as written]
+target either local read: several | Pool * | const Pool *
+target either local changed: solved Pool * [as written]
+target either local fixed: solved const Pool * [as written]
+source either local read: several | Pool * | const Pool *
+source either local changed: solved Pool * [as written]
+source either local fixed: solved const Pool * [as written]
+linked either local read: several | Pool * | const Pool *
+linked either local changed: solved Pool * [as written]
+linked either local fixed: solved const Pool * [as written]
+forgotten either local read: several | Pool * | const Pool *
+forgotten either local changed: solved Pool * [as written]
+forgotten either local fixed: solved const Pool * [as written]
+nocheck either local read: several | Pool * | const Pool *
+nocheck either local changed: solved Pool * [as written]
+nocheck either local fixed: solved const Pool * [as written]
+repaired append local val: solved int [not as written]
+trusting append local val: several | char
+bare append local val: several | char
+target append local val: several | char
+source append local val: several | char
+linked append local val: several | char
+forgotten append local val: several | char
+nocheck append local val: several | char
+repaired scaled_param param p: several | int
+trusting scaled_param param p: several | int
+bare scaled_param param p: several | int
+target scaled_param param p: several | int
+source scaled_param param p: several | int
+linked scaled_param param p: several | int
+forgotten scaled_param param p: several | int
+nocheck scaled_param param p: several | int
+repaired text local p: solved const char * [as written]
+repaired text local none: solved const char * [as written]
+trusting text local p: several | char * | const char *
+trusting text local none: solved const char * [as written]
+bare text local p: several | const char *
+bare text local none: solved const char * [as written]
+target text local p: several | const char *
+target text local none: solved const char * [as written]
+source text local p: several | const char *
+source text local none: solved const char * [as written]
+linked text local p: several | const char *
+linked text local none: solved const char * [as written]
+forgotten text local p: several | const char *
+forgotten text local none: solved const char * [as written]
+nocheck text local p: several | const char *
+nocheck text local none: solved const char * [as written]
+repaired grabs pin x: solved int [as written]
+repaired grabs pin p: solved const Pool * [as written]
+trusting grabs pin x: solved int [as written]
+trusting grabs pin p: solved const Pool * [as written]
+bare grabs pin x: several | int
+bare grabs pin p: several | const Pool *
+target grabs pin x: several | int
+target grabs pin p: several | const Pool *
+source grabs pin x: several | int
+source grabs pin p: several | const Pool *
+linked grabs pin x: several | int
+linked grabs pin p: several | const Pool *
+forgotten grabs pin x: several | int
+forgotten grabs pin p: several | const Pool *
+nocheck grabs pin x: several | int
+nocheck grabs pin p: several | const Pool *
+repaired made targ StatusPrinter: several | Status
+trusting made targ StatusPrinter: open
+bare made targ StatusPrinter: open
+target made targ StatusPrinter: open
+source made targ StatusPrinter: open
+linked made targ StatusPrinter: open
+forgotten made targ StatusPrinter: solved Status [not as written]
+nocheck made targ StatusPrinter: open
+repaired made_same targ Pool: solved Pool [as written]
+trusting made_same targ Pool: solved Pool [as written]
+bare made_same targ Pool: solved Pool [as written]
+target made_same targ Pool: solved Pool [as written]
+source made_same targ Pool: solved Pool [as written]
+linked made_same targ Pool: solved Pool [as written]
+forgotten made_same targ Pool: solved Pool [as written]
+nocheck made_same targ Pool: solved Pool [as written]
+repaired hidden_param param s: open
+repaired hidden_param param out: open
+trusting hidden_param param s: open
+trusting hidden_param param out: open
+bare hidden_param param s: open
+bare hidden_param param out: open
+target hidden_param param s: open
+target hidden_param param out: open
+source hidden_param param s: open
+source hidden_param param out: open
+linked hidden_param param s: open
+linked hidden_param param out: open
+forgotten hidden_param param s: open
+forgotten hidden_param param out: open
+nocheck hidden_param param s: open
+nocheck hidden_param param out: open
+repaired array_or_pointer local path: solved char * [not as written]
+repaired array_or_pointer local at: solved char * [as written]
+trusting array_or_pointer local path: several | char *
+trusting array_or_pointer local at: solved char * [as written]
+bare array_or_pointer local path: several | char *
+bare array_or_pointer local at: solved char * [as written]
+target array_or_pointer local path: several | char *
+target array_or_pointer local at: solved char * [as written]
+source array_or_pointer local path: several | char *
+source array_or_pointer local at: solved char * [as written]
+linked array_or_pointer local path: several | char *
+linked array_or_pointer local at: solved char * [as written]
+forgotten array_or_pointer local path: several | char *
+forgotten array_or_pointer local at: solved char * [as written]
+nocheck array_or_pointer local path: several | char *
+nocheck array_or_pointer local at: solved char * [as written]
+repaired beyond literal 7: solved int [as written]
+trusting beyond literal 7: open
+bare beyond literal 7: open
+target beyond literal 7: open
+source beyond literal 7: open
+linked beyond literal 7: open
+forgotten beyond literal 7: open
+nocheck beyond literal 7: open
+repaired indexed local i: several | int | unsigned long
+repaired indexed local i: several | int | unsigned long
+trusting indexed local i: solved unsigned long [as written]
+trusting indexed local i: solved unsigned int [as written]
+bare indexed local i: solved unsigned long [as written]
+bare indexed local i: solved unsigned int [as written]
+target indexed local i: solved unsigned long [as written]
+target indexed local i: solved unsigned int [as written]
+source indexed local i: solved unsigned long [as written]
+source indexed local i: solved unsigned int [as written]
+linked indexed local i: solved unsigned long [as written]
+linked indexed local i: solved unsigned int [as written]
+forgotten indexed local i: several | int | unsigned long
+forgotten indexed local i: several | int | unsigned int
+nocheck indexed local i: solved unsigned long [as written]
+nocheck indexed local i: solved unsigned int [as written]
+repaired class_index local i: several | int | unsigned long
+trusting class_index local i: conflict | int
+bare class_index local i: several | int
+target class_index local i: several | int
+source class_index local i: several | int
+linked class_index local i: several | int
+forgotten class_index local i: solved int [not as written]
+nocheck class_index local i: several | int
+repaired not_indexed local i: solved unsigned long [as written]
+trusting not_indexed local i: solved unsigned long [as written]
+bare not_indexed local i: several | unsigned long
+target not_indexed local i: solved unsigned long [as written]
+source not_indexed local i: solved unsigned long [as written]
+linked not_indexed local i: several | unsigned long
+forgotten not_indexed local i: several | int | unsigned long
+nocheck not_indexed local i: several | unsigned long
+repaired null_first local p: solved const char * [as written]
+trusting null_first local p: solved const char * [as written]
+bare null_first local p: solved const char * [as written]
+target null_first local p: solved const char * [as written]
+source null_first local p: solved const char * [as written]
+linked null_first local p: solved const char * [as written]
+forgotten null_first local p: solved const char * [as written]
+nocheck null_first local p: solved const char * [as written]
+repaired inner local p: solved char ** [not as written]
+repaired inner local v: solved volatile int * [as written]
+repaired inner local f: solved void (*)() noexcept [not as written]
+trusting inner local p: open
+trusting inner local v: several | const volatile int * | volatile int *
+trusting inner local f: open
+bare inner local p: open
+bare inner local v: several | const volatile int * | volatile int *
+bare inner local f: open
+target inner local p: solved const char *const * [as written]
+target inner local v: several | const volatile int * | volatile int *
+target inner local f: solved void (*)() [as written]
+source inner local p: solved const char *const * [as written]
+source inner local v: several | const volatile int * | volatile int *
+source inner local f: solved void (*)() [as written]
+linked inner local p: open
+linked inner local v: several | const volatile int * | volatile int *
+linked inner local f: open
+forgotten inner local p: several | char ** | char *const *
+forgotten inner local v: several | const volatile int * | volatile int *
+forgotten inner local f: solved void (*)() noexcept [not as written]
+nocheck inner local p: open
+nocheck inner local v: several | const volatile int * | volatile int *
+nocheck inner local f: open

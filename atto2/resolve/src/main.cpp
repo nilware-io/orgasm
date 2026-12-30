@@ -1,7 +1,9 @@
 // resolve list   ROOT.. -- CLANG_ARGS                        functions with a body
 // resolve run    [options] ROOT.. -- CLANG_ARGS              the erasure runs, one tab-separated row per hole
+// resolve markers ROOT.. -- CLANG_ARGS                       every marker of strict text: file, offsets, expression
 // resolve marked [options] FILE -- CLANG_ARGS                erase only what is marked /*?*/, print the answers
 #include "erase.h"
+#include "marks.h"
 #include "clang/Basic/SourceManager.h"
 #include "solver.h"
 #include <chrono>
@@ -65,6 +67,32 @@ bool same_facts(const Facts& a, const Facts& b) {
     return eq(a.calls, b.calls) && eq(a.values, b.values);
 }
 
+// ─── Strict text ───
+
+// How the solver gets the text: today's (design, tuned, repaired), or strict with some or all of the markers (docs/strict.md, 6.2).
+struct Variant {
+    std::string rules = "repaired";
+    Text::Reading reading = Text::strict;
+    bool trust = false;                 // an operand without a marker says the other type, as in the first two freezes
+    bool check = true, target = false, source = false, linked = false;
+    int forget = 0;                     // 1: every marker whose presence depends on a hole, 10: a tenth of them
+};
+Variant variant(const std::string& name) {
+    Variant v;
+    if (name == "bare") return v;
+    if (name == "trusting") { v.trust = true; return v; }
+    if (name == "target") { v.target = true; return v; }
+    if (name == "source") { v.target = v.source = true; return v; }
+    if (name == "linked") { v.linked = true; return v; }
+    if (name == "nocheck") { v.check = false; return v; }
+    if (name == "forgotten") { v.forget = 1; return v; }
+    if (name == "forgotten10") { v.forget = 10; return v; }
+    if (name == "known") { v.reading = Text::partly; return v; }
+    v.reading = Text::plain;
+    v.rules = name;
+    return v;
+}
+
 // ─── One set of holes ───
 
 struct Case {
@@ -78,6 +106,8 @@ struct Case {
     std::vector<int> chosen;
     Erased text;
     Facts truth_facts;
+    std::vector<Edge> truth_edges, open_edges;       // of the original program, and with the holes open
+    std::vector<const Type*> open_types;
 
     bool opens_parameter() const {
         return std::any_of(chosen.begin(), chosen.end(), [&](int i) { return sites[i].kind == Kind::param; });
@@ -103,6 +133,7 @@ struct Case {
         if (getenv("DIFF")) for (auto& e : p.errors) std::cerr << f.name << ": error " << e.text << "\n";
         if (!p.fn || !p.errors.empty()) return false;
         truth_facts = facts(s, p);
+        truth_edges = edges(s, p);
         if (getenv("DIFF"))
             for (auto [a, b] : {std::pair(&original_facts.calls, &truth_facts.calls), std::pair(&original_facts.values, &truth_facts.values)})
                 for (size_t i = 0; i < std::max(a->size(), b->size()); i++)
@@ -120,12 +151,67 @@ struct Case {
         return bad;
     }
 
-    struct Seen { bool compiles = false; Facts facts; };
+    void open_up() {
+        Probe p = open_probe(s, request(variant("repaired")));
+        open_edges = edges(s, p);
+        open_types = p.hole_types;
+    }
+
+    // What the finished text says about each hole: the places it stands at that want one type, and how many are marked.
+    std::vector<std::string> evidence() {
+        std::vector<std::set<std::string>> at(chosen.size());
+        auto truth = decided(truth_edges);
+        for (auto& e : open_edges)
+            for (auto t : {e.from, e.receiver}) {
+                int h = hole(t);
+                if (h < 0 || !e.fixed) continue;
+                auto i = truth.find(e.at);
+                at[h].insert(std::string(!e.text || i == truth.end() ? "hidden " : i->second ? "marked " : "exact ") + e.role);
+            }
+        std::vector<std::string> r;
+        for (auto& a : at) { std::string s; for (auto& x : a) s += (s.empty() ? "" : ", ") + x; r.push_back(s); }
+        return r;
+    }
+    int hole(QualType t) const {
+        if (t.isNull()) return -1;
+        const Type* q = ctx().getCanonicalType(t.getNonReferenceType().getUnqualifiedType()).getTypePtr();
+        for (size_t i = 0; i < open_types.size(); i++) if (open_types[i] && open_types[i] == q) return i;
+        return -1;
+    }
+
+    // The markers of the original program, as the text of this variant has them. Only here does the type that was erased
+    // reach the text: as presence, or as a name in the variants that write one.
+    Text strict_text(const Variant& v) {
+        Text t;
+        t.reading = v.reading;
+        t.check = v.check;
+        auto open = decided(open_edges);
+        std::set<Span> typed;                  // Clang knows the receiver while the holes are open
+        for (auto& e : open_edges)
+            if (e.text && !e.receiver.isNull() && !e.receiver->isDependentType() && !e.receiver->isUndeducedType() && strcmp(e.role, "operand") && strcmp(e.role, "arm")) typed.insert(e.at);
+        for (auto& [at, marked] : open) t.known.insert(at);
+        for (auto& e : truth_edges) {
+            if (!e.text || !e.marked) continue;
+            bool depends = !open.count(e.at);
+            if (depends && v.reading == Text::partly) continue;
+            if (depends && v.forget && (v.forget == 1 || (e.at.first * 2654435761u + f.line * 40503u) / 7 % v.forget == 0)) continue;
+            Mark m;
+            if (v.target || (v.linked && typed.count(e.at))) m.target = e.to;
+            if (v.source) m.source = e.from;
+            t.marks[e.at] = m;
+        }
+        return t;
+    }
+
+    // Would the finished program have exactly the markers of the original?
+    bool same_markers(const Probe& p) const { return decided(edges(s, p)) == decided(truth_edges); }
+
+    struct Seen { bool compiles = false, strict = false; Facts facts; };
     Seen look(const std::vector<Meaning>& m) {
         Probe p = s.parse(text.params, text.body, m, ProbeForm::plain);
         Seen r;
         r.compiles = p.fn && p.errors.empty();
-        if (r.compiles) r.facts = facts(s, p);
+        if (r.compiles) r.facts = facts(s, p), r.strict = same_markers(p);
         return r;
     }
 
@@ -152,17 +238,54 @@ struct Case {
         return type_text(a.type, ctx()) == type_text(sites[site].truth, ctx());
     }
 
-    void run(int number, const std::string& rules, const std::vector<int>& want) {
-        std::string tag = std::to_string(number);
-        for (int i : prepare(want)) row({"X", tag, rules, place(f), kind_name(sites[i].kind), "probe changes the program", sites[i].name});
-        if (chosen.empty()) return;
+    Request request(const Variant& v) {
         Request r;
         r.params = text.params;
         r.body = text.body;
         r.form = opt.form;
-        r.rules = rules_named(rules);
+        r.rules = rules_named(v.rules);
+        r.rules.trust_operators = v.trust;
         r.own_signature_open = opens_parameter();
         for (int i : chosen) r.is_value.push_back(sites[i].kind == Kind::value_targ);
+        if (v.reading != Text::plain) r.text = strict_text(v);
+        return r;
+    }
+
+    // Is an applied answer right, and if not, what does it do to the program?
+    struct Judge {
+        Case& k;
+        const Outcome& o;
+        std::vector<Meaning> joint;
+        std::optional<Seen> together;
+        Judge(Case& c, const Outcome& x) : k(c), o(x), joint(c.truths()) {
+            for (size_t i = 0; i < joint.size(); i++)
+                if (o.holes[i].state == State::solved) { joint[i].type = o.holes[i].type; joint[i].value = o.holes[i].value; }
+        }
+        std::pair<std::string, const char*> verdict(size_t i) {
+            auto& a = o.holes[i];
+            if (a.state != State::solved) return {state_name(a.state), "-"};
+            if (k.exact(a, k.chosen[i])) return {"exact", "-"};
+            auto m = k.truths();
+            m[i].type = a.type;
+            m[i].value = a.value;
+            Seen alone = k.look(m);
+            if (!alone.compiles) {
+                if (!together) together = k.look(joint);
+                alone = *together;
+            }
+            if (!alone.compiles) return {"wrong_rejected", "-"};
+            return {k.harm(alone.facts), alone.strict ? "passes" : "differs"};
+        }
+    };
+
+    void run(int number, const std::string& rules, const std::vector<int>& want) {
+        std::string tag = std::to_string(number);
+        for (int i : prepare(want)) row({"X", tag, rules, place(f), kind_name(sites[i].kind), "probe changes the program", sites[i].name});
+        if (chosen.empty()) return;
+        Variant v = variant(rules);
+        open_up();
+        const auto said = evidence();
+        Request r = request(v);
         Outcome o = solve(s, r);
         int differ = 0;
         for (int n = 1; n <= opt.shuffles; n++) {
@@ -176,30 +299,16 @@ struct Case {
             }
             differ += !same;
         }
-        auto joint = truths();
-        for (size_t i = 0; i < chosen.size(); i++)
-            if (o.holes[i].state == State::solved) { joint[i].type = o.holes[i].type; joint[i].value = o.holes[i].value; }
-        std::optional<Seen> together;
+        Judge judge(*this, o);
         int solved = 0;
         for (size_t i = 0; i < chosen.size(); i++) {
             auto& x = sites[chosen[i]];
             auto& a = o.holes[i];
-            std::string verdict = state_name(a.state), answer;
+            auto [verdict, strict] = judge.verdict(i);
+            std::string answer;
             if (a.state == State::solved) {
                 solved++;
                 answer = x.kind == Kind::value_targ ? a.value : type_text(a.type, ctx());
-                if (exact(a, chosen[i])) verdict = "exact";
-                else {
-                    auto m = truths();
-                    m[i].type = a.type;
-                    m[i].value = a.value;
-                    Seen alone = look(m);
-                    if (!alone.compiles) {
-                        if (!together) together = look(joint);
-                        alone = *together;
-                    }
-                    verdict = alone.compiles ? harm(alone.facts) : "wrong_rejected";
-                }
             } else {
                 std::set<std::string> t;
                 for (auto q : a.offers) t.insert(type_text(q, ctx()));
@@ -207,12 +316,53 @@ struct Case {
                 if (t.count(type_text(x.truth, ctx())) && a.state == State::several) verdict = "several_with_truth";
             }
             row({"H", tag, rules, place(f), f.name, kind_name(x.kind), x.internal ? "internal" : "other", x.name,
-                 x.kind == Kind::value_targ ? x.value : type_text(x.truth, ctx()), verdict, answer, a.from, x.has_init ? "init" : "noinit", std::to_string(x.begin)});
+                 x.kind == Kind::value_targ ? x.value : type_text(x.truth, ctx()), verdict, answer, a.from, x.has_init ? "init" : "noinit", std::to_string(x.begin),
+                 a.why_open, a.named ? "named" : "-", strict, said[i]});
         }
         char ms[32];
         snprintf(ms, sizeof ms, "%.3f", o.ms);
         row({"F", tag, rules, place(f), f.name, std::to_string(chosen.size()), std::to_string(solved), ms, std::to_string(o.rounds), std::to_string(o.probes),
              std::to_string(o.questions), std::to_string(differ), std::to_string(f.lines), o.limit ? "limit" : "ok"});
+    }
+
+    // One marker is forgotten, every other one is there. Is it noticed, and where?
+    void mistakes(int number, const std::vector<int>& want) {
+        std::string tag = std::to_string(number);
+        prepare(want);
+        if (chosen.empty()) return;
+        open_up();
+        Request r = request(variant("bare"));
+        const Outcome before = solve(s, r);
+        Judge first(*this, before);
+        std::vector<std::string> was;
+        for (size_t i = 0; i < chosen.size(); i++) was.push_back(first.verdict(i).first);
+        auto open = decided(open_edges);
+        auto old = [&](const Report& x) { return std::any_of(before.reports.begin(), before.reports.end(), [&](auto& y) { return x.at == y.at && x.hole == y.hole && x.what == y.what; }); };
+        const Marks all = r.text.marks;
+        for (auto& [at, mark] : all) {
+            r.text.marks = all;
+            r.text.marks.erase(at);
+            std::set<int> near;                  // the holes on both ends of the forgotten marker
+            for (auto& e : open_edges) if (e.text && e.at == at) for (auto t : {e.from, e.receiver}) if (int h = hole(t); h >= 0) near.insert(h);
+            Outcome o = solve(s, r);
+            Judge judge(*this, o);
+            int wrong = 0, harmful = 0, lost = 0;
+            std::string what;
+            for (size_t i = 0; i < chosen.size(); i++) {
+                if (key(o.holes[i], ctx()) == key(before.holes[i], ctx())) continue;
+                std::string v = judge.verdict(i).first;
+                if (v.rfind("wrong", 0) == 0) {
+                    wrong++;
+                    harmful += v == "wrong_value" || v == "wrong_overload" || v == "wrong_overload_value";
+                    what += sites[chosen[i]].name + ": " + type_text(sites[chosen[i]].truth, ctx()) + " -> " + (o.holes[i].type.isNull() ? o.holes[i].value : type_text(o.holes[i].type, ctx())) + "; ";
+                }
+                lost += was[i] == "exact" && v != "exact";
+            }
+            bool here = false, by = false, elsewhere = false;
+            for (auto& x : o.reports) if (!old(x)) (x.at == at.first ? here : near.count(x.hole) ? by : elsewhere) = true;
+            row({"K", tag, place(f), f.name, text.body.substr(at.first, at.second - at.first), std::to_string(at.first), open.count(at) ? "known" : "depends", near.empty() ? "-" : "touches a hole",
+                 here ? "at the place" : by ? "at the variable" : elsewhere ? "elsewhere" : "no report", wrong ? harmful ? "harmful" : "harmless" : "none wrong", std::to_string(lost), what});
+        }
     }
 
     // What plain `auto` gives back for one local, everything else known.
@@ -299,8 +449,8 @@ void function(Service& s, const FnInfo& f, const std::string& body) {
     auto& sites = found.sites;
     row({"G", place(f), f.name, std::to_string(sites.size()), std::to_string(f.lines), found.names_itself ? "recursive" : "-"});
 
-    std::vector<std::vector<int>> cases[4];
-    std::vector<int> locals, all;
+    std::vector<std::vector<int>> cases[8];
+    std::vector<int> locals, all, drawn, plain_numbers;
     for (int i = 0; i < int(sites.size()); i++) {
         auto& x = sites[i];
         if (x.kind == Kind::local) locals.push_back(i);
@@ -314,11 +464,16 @@ void function(Service& s, const FnInfo& f, const std::string& body) {
         auto& x = sites[i];
         if (x.kind == Kind::param) { if (x.internal) all.push_back(i); continue; }
         if (long(x.begin) < end) continue;     // inside a type that is already erased
+        if (x.kind == Kind::local || x.kind == Kind::pin || x.kind == Kind::literal) drawn.push_back(i);
+        if (x.kind == Kind::local || x.kind == Kind::pin) plain_numbers.push_back(i);
         all.push_back(i);
         end = x.end;
     }
     if (!locals.empty()) cases[2].push_back(locals);
     if (!all.empty()) cases[3].push_back(all);
+    // a graph drawn by hand: no type of a local, a grab parameter or a number is written; or only the numbers are
+    if (!drawn.empty()) cases[4].push_back(drawn), cases[6].push_back(drawn);
+    if (!plain_numbers.empty()) cases[5].push_back(plain_numbers), cases[7].push_back(plain_numbers);
 
     std::vector<pid_t> kids;
     for (int run : opt.runs) {
@@ -332,9 +487,10 @@ void function(Service& s, const FnInfo& f, const std::string& body) {
                 size_t from = i;
                 i += guarded([&](auto tick) {
                     for (size_t q = from; q < stop; q++) {
-                        Case c{s, f, body, sites, original, of, {}, {}, {}};
+                        Case c{s, f, body, sites, original, of, {}, {}, {}, {}, {}, {}};
                         if (run == 1) c.control(list[q][0]);
-                        for (auto& r : opt.rules) c.run(run, r, list[q]);
+                        if (run >= 6) c.mistakes(run, list[q]);
+                        else for (auto& r : opt.rules) c.run(run, r, list[q]);
                         tick();
                     }
                 }, crashed);
@@ -369,16 +525,13 @@ void marked(Service& s, const FnInfo& f, const std::string& body) {
         if ((b >= 5 && body.compare(b - 5, 5, "/*?*/") == 0) || body.compare(b, 11, "const /*?*/") == 0) chosen.push_back(i);
     }
     if (chosen.empty()) return;
-    Case c{s, f, body, sites, original, of, {}, {}, {}};
+    Case c{s, f, body, sites, original, of, {}, {}, {}, {}, {}, {}};
     for (int i : c.prepare(chosen)) std::cout << f.name << ": " << sites[i].name << ": cannot be probed\n";
     for (auto& rules : opt.rules) {
-        Request r;
-        r.params = c.text.params;
-        r.body = c.text.body;
-        r.form = opt.form;
-        r.rules = rules_named(rules);
-        r.own_signature_open = c.opens_parameter();
-        for (int i : c.chosen) r.is_value.push_back(sites[i].kind == Kind::value_targ);
+        if (c.chosen.empty()) break;
+        Variant v = variant(rules);
+        if (v.reading != Text::plain) c.open_up();
+        Request r = c.request(v);
         Outcome o = solve(s, r);
         int differ = 0;
         for (int n = 1; n <= opt.shuffles; n++) {
@@ -406,6 +559,14 @@ void marked(Service& s, const FnInfo& f, const std::string& body) {
     std::cout.flush();
 }
 
+void markers(Service& s, const FnInfo& f, const std::string& body) {
+    std::string params = write_probe(s.function(), body, {}, {}).params;
+    Probe p = s.parse(params, body, {}, ProbeForm::plain);
+    if (!p.fn) return;
+    for (auto& [at, marked] : decided(edges(s, p)))
+        if (marked) std::cout << f.file << "\t" << f.begin + 1 + at.first << "\t" << f.begin + 1 + at.second << "\t" << std::regex_replace(body.substr(at.first, at.second - at.first), std::regex("\\s+"), " ") << "\n";
+}
+
 std::vector<std::string> split(const std::string& s) {
     std::vector<std::string> r;
     std::stringstream in(s);
@@ -416,7 +577,7 @@ std::vector<std::string> split(const std::string& s) {
 }
 
 int main(int argc, char** argv) {
-    if (argc < 3) { std::cerr << "resolve list|run|marked [options] ROOT.. -- CLANG_ARGS\n"; return 2; }
+    if (argc < 3) { std::cerr << "resolve list|run|marked|markers [options] ROOT.. -- CLANG_ARGS\n"; return 2; }
     std::string mode = argv[1];
     int i = 2;
     for (; i < argc && std::string(argv[i]) != "--"; i++) {
@@ -448,11 +609,12 @@ int main(int argc, char** argv) {
         bool skipped = false;
         for (auto& x : skip) skipped |= all[k].file == x;
         if (skipped) continue;
-        if (!all[k].skip.empty()) { if (mode != "marked") row({"N", place(all[k]), all[k].name, all[k].skip, ""}); continue; }
+        if (!all[k].skip.empty()) { if (mode == "run") row({"N", place(all[k]), all[k].name, all[k].skip, ""}); continue; }
         if (opt.only.empty() || all[k].name.find(opt.only) != std::string::npos) wanted.insert(k);
     }
     std::vector<pid_t> kids;
     bool ok = run(opt.args, all, wanted, [&](Service& s, const FnInfo& f, const std::string& body) {
+        if (mode == "markers") return markers(s, f, body);
         if (mode == "marked") {
             std::cout.flush();
             if (getenv("NOFORK")) { marked(s, f, body); return; }

@@ -2,6 +2,7 @@
 // The two-way resolve of section C of the design: constraints from one probe, answers proposed from one frozen state,
 // applied together and checked by Clang. Works on the probe only; it never sees the original types.
 #include "engine.h"
+#include "marks.h"
 #include <map>
 #include <random>
 
@@ -20,9 +21,22 @@ struct Rules {
     bool point_can_be_int = true;       // $(20.0) may become int
     bool bool_promotes = true;          // `$_ changed |= f()` with a bool f: int
     bool reads_ask_float = true;        // `$_ i = 0; .. i * 0.5f` where i is only read: float
+    bool binds_references = false;      // a known class argument fits `const T&`. Missing in the runs of RESULTS.md; see STRICT.md
     bool operand_hints = true;          // `x < 10` decides a parameter or variable that nothing else asks
+    // strict text only. true: an operand without a marker says the type of the other one, as in the first two freezes. That is
+    // wrong for a class with such an operator, and between T* and const T*. See STRICT.md
+    bool trust_operators = false;
 };
 Rules rules_named(const std::string& name);
+
+// How the text is read. `plain`: today's text, no markers. `strict`: a marker stands at every silent conversion, and a
+// use without one says the type exactly. `partly`: only the places in `known` say whether there is a marker.
+struct Text {
+    enum Reading { plain, partly, strict } reading = plain;
+    Marks marks;                        // this and the text is all that the solver gets
+    std::set<Span> known;
+    bool check = true;                  // refuse answers with which the conversions are not those of the text
+};
 
 enum class State { open, several, conflict, any_type, solved };
 const char* state_name(State s);
@@ -35,6 +49,15 @@ struct Answer {
     std::string from;                   // which constraint gave it
     std::string shape;                  // what is known of an open type: list<?, ?, ?>
     std::vector<clang::QualType> offers;
+    std::string why_open;               // strict text: silent, marked, disagree, two answers, refused
+    bool named = false;                 // a marker named the type
+};
+
+// A contradiction the solver can show: where it is, and which hole it is about (-1: none).
+struct Report {
+    unsigned at;
+    int hole;
+    std::string what;
 };
 
 struct Outcome {
@@ -42,6 +65,7 @@ struct Outcome {
     int rounds = 0, probes = 0, questions = 0;
     double ms = 0;
     bool limit = false;
+    std::vector<Report> reports;        // strict text only
 };
 
 struct Request {
@@ -49,10 +73,12 @@ struct Request {
     std::vector<bool> is_value;
     ProbeForm form = ProbeForm::plain;
     Rules rules;
+    Text text;
     bool own_signature_open = false;    // a parameter is a hole: what Clang knows about this function is then the answer key
     unsigned seed = 0;                  // 0: source order, else shuffled
 };
 
 Outcome solve(Service& s, const Request& r);
+Probe open_probe(Service& s, const Request& r);       // the first probe of solve(): every hole open
 
 }
