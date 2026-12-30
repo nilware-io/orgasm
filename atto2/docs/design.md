@@ -3,13 +3,14 @@
 Status: design note, third version. The first version was attacked with counterexamples, and 18 points broke; the second
 answered each with a changed rule or a stated limit (table in section K). Then the two riskiest parts were built and
 measured. **The mapper between C++ and atto holds. The two-way resolve, as it was designed for ordinary C++, does not**: it
-missed four of its six stop criteria on code it had not seen. What follows from that is in "What was built, and what
+missed four of its six stop criteria on code it had not seen. A second version, in which every silent conversion has a visible
+marker, was then measured: it is safe while all markers are there, and fills no more. What follows is in "What was built, and what
 it decided", and the plan in H.2 is changed. The kernel format is defined exactly in `kernel.md`.
 
 How to read the evidence:
 
 - **[once]** = run once with a throwaway prototype, which was not kept.
-- **[built]** = measured with the programs in `atto2/mapper` and `atto2/resolve`; numbers and method in their `RESULTS.md`.
+- **[built]** = measured with the programs in `atto2/mapper` and `atto2/resolve`; numbers and method in their `RESULTS.md`, for strict conversions in `resolve/STRICT.md`.
 - **[T3]** = test 3 in section J. These tests are to live in `atto2/`: the kernel ones with the mapper, the others with
   the resolver.
 - **No mark = a decision or an inference, not a result.**
@@ -32,6 +33,9 @@ both directions, through wires, calls, templates, constants and type functions. 
 version that filled them in by itself was measured and is wrong too often. A pinned Clang answers every question about
 C++ itself and checks the finished program.
 
+**No silent conversions, as in atto today.** Where C++ converts by itself, atto shows a marker, `$to(e)`; the generated C++ does not have it. In
+imported code a tool finds every such place. In a graph drawn by hand a missing marker is an error as soon as both types are known (C.10).
+
 ```
 let $_ sum = $(0)          // sum += r.s asks for float: float sum = 0.0f;
 big = grow<$_, $_>({})     // ring<float, 5> wanted, ring<T, N + 1> returned: grow<float, 4>({})
@@ -43,8 +47,11 @@ big = grow<$_, $_>({})     // ring<float, 5> wanted, ring<T, N + 1> returned: gr
 |---|---|
 | C++ to kernel to C++ keeps every token, and the reverse keeps the lines | **holds** on 2,620 (tokens) and 2,619 (lines) of 2,620 files that Clang accepts, from 19 code bases; the one failure checks its own line number [built] |
 | Little stays closed to the graph | **holds on average, not everywhere**: 0.96% of 4,163,573 tokens are opaque. By code base 0.00% to 2.57%, and up to 4% in single libraries that are full of `#if` and macros [built] |
-| A solver that never guesses does not depend on order and is fast | **holds** on real C++: 0 differences in 20,284 sets of holes with 20 shuffles each; median under 2 ms per function [built] |
+| A solver that never guesses does not depend on order and is fast | **holds** on real C++: 0 differences in 20,284 sets of holes with 20 shuffles each; median under 2 ms per function. On more code the published rules differed in 27 of 43,985 sets; the fault is known and not repaired. The rules for strict text differed in none [built] |
 | It fills most of the holes that matter, and none wrongly | **refuted** on unseen C++: 38.5 of 1,000 applied answers compile and change an overload, or the type or value of an expression (limit 1), and 34.1% of the holes that `auto` cannot fill are filled (limit half) [built] |
+| With every silent conversion marked, a use says its type exactly | **refuted as stated**: `x == 3` has the same strict text for an `int` and a `std::optional<int>` [built] |
+| Read carefully, strict text makes filling safe | **on complete text, as far as seen**: 0 harmful of 2,119 answers on code that was new to the rules, and 0 on 12 other code bases. With one marker in ten forgotten the limit is missed again [built] |
+| It also fills most of the holes that matter | **refuted**: 36 to 60% of what `auto` cannot fill on code from outside, no more than without markers; four of five groups are under half [built] |
 | Type functions run backwards | works on real templates in 7 of 9 forms tried; the way a function is written decides [built] |
 | An edit of the C++ can be carried back | toy only: always correct in 30,784 edits, but 19% of the surface lines turned into kernel lines [once] |
 
@@ -110,6 +117,46 @@ written down before.
 - **What was not refuted:** in a graph drawn by hand there is no hidden original, only a person who sees an offer and
   takes it or not. Nothing here measures how useful that is.
 
+### Strict conversions: safe if complete, not more complete
+
+The question was whether atto can keep its rule of no silent conversions and add markers only to imported code. **It can.** The rule is in `strict.md`,
+the measurement in `resolve/STRICT.md`. Markers were also hoped to rescue the resolve. That is a different question, and the answer is no.
+
+An independent check broke the first reading, "a use without a marker says its type exactly". An operator can belong to a class, `T*` becomes `const T*`
+without a marker, and an array becomes a pointer. In these places the solver now only offers a type. It was then frozen and run on 16 code bases, four
+of them new to it.
+
+| Limit | Old rules, five outside groups | Strict text, the same | Strict text, the new group alone |
+|---|--:|--:|--:|
+| harmful in 1,000 applied: at most 1 | 10 to 71, missed | **0**, met | 0 of 4,054 in three runs: met, but too few to prove 1 in 1,000 |
+| locals exact: at least 70% | 64 to 84% | 63 to 79%: met on four of five | 71.3%, met |
+| parameters exact: at least 30% | 27 to 39% | 20 to 35%: met on one of five | 21.2%, **missed** |
+| beyond `auto`, one hole at a time: at least half | 37 to 62% | 36 to 60%: met on one of five | 41.7%, **missed** |
+| beyond `auto`, all holes at once: at least half | 23 to 69% | 23 to 66%: met on one of five | 40.9%, **missed** |
+| no difference between orders | 2 to 8 sets in each group, missed | 0, met | 0, met |
+| median under 16 ms | met | met | met |
+
+*Old rules* are the published ones with one fault repaired (*repaired* in `STRICT.md`), so that strict text gets no credit for the repair.
+
+**For imported code**
+
+- **It gives** a visible mark wherever C++ converts, also where a value can be lost. All types are written there, so nothing has to be solved.
+- **It costs** 10.2 markers per 1,000 tokens in this repository's `src`, 24.8 in WasmFS, 3.7 in the WebGPU bindings and 39.4 in ninja (13.7 without its
+  generated lexers). 10 to 29% of the statements have one, and up to 1.9% become hard to read.
+- Written to the file, markers would make other lines change with a type, and one text could need different markers for desktop and web. Only
+  shown, they do neither.
+
+**For graphs drawn by hand**
+
+- **A forgotten marker between two known types was always found**, in 2,888 of 2,888 trials.
+- **Offers get better, not more**: the solver can tell "the text says so" from "this would fit". The right type is filled in or in the list for 72 to 89% of the
+  locals, about as often as without markers.
+- **It does not make filling safe.** Beside an open type, 3.7% of the forgotten markers in outside code (102 of 2,730) silently give a wrong type that changes the
+  program. With one marker in ten forgotten, up to 4.7 of 1,000 answers are harmful. A person who does not know the type yet cannot know that a
+  marker is missing.
+- **These are not real drawings**, but imported functions with their types removed. A tool that knew the types had put the markers there. Without
+  that knowledge the answers are those of the old rules.
+
 ### What changes
 
 1. **A hole is a question with a list of answers, not a value that fills itself.** Accepting an answer writes the type into the
@@ -119,7 +166,9 @@ written down before.
    gestures carry what makes this atto.
 4. **The lock file and the pin loop of `put` lose their reason.** Both exist for types that are solved but not written, and
    accepted answers are written. This is an inference from point 1, not something that was tried.
-5. Sections A.2, A.5, C and E.3 below describe the design that was measured. Where they say that an answer is
+5. **atto keeps its rule of no silent conversions**, with `$to(e)` where C++ converts (C.10). It is a help for reading and a check, and it makes offers better.
+   It does not bring back filling without asking.
+6. Sections A.2, A.5, C and E.3 below describe the design that was measured. Where they say that an answer is
    *applied*, read *offered*.
 
 ---
@@ -139,7 +188,7 @@ surface text `s`. `tok`: the token sequence without comments and white space; di
 | **L4** | `put(s, elab(s)) = s` | every tracked atto file | toy: 60,000 of 60,000 [once, T3] |
 | **L5** | `elab(put(s, k')) = k'`, for every `s` without open holes | random edits of the C++ | toy: 30,784 of 30,784 [once, T3] |
 | **L6** | after an edit, a surface line changes only if (a) its own generated lines were edited, or (b) it has a hole whose answer moved. `put` reports every line of kind (b). All other lines keep text and id | the same runs | not measured separately |
-| **L7** | `elab` does not depend on the order of constraints, wires or late answers | shuffles | 0 differences in 20,284 sets from real code [built] |
+| **L7** | `elab` does not depend on the order of constraints, wires or late answers | shuffles | 0 differences in 20,284 sets from real code; later 27 in 43,985 with the published rules, 0 with those for strict text [built] |
 | **L8** | in the generated C++, Clang's type and chosen overload equal the solver's at every former hole. Types without a spelling are compared by structure | every build | not built; needed only while solved types stay unwritten |
 | **L9** | nothing is dropped; the opaque share is published with every L1 result, for the whole corpus | corpus | `kernel.md`, 13 |
 
@@ -271,6 +320,7 @@ rules (B.3).
 |---|---|---|
 | `$_`, `$_name` | hole; the same `$_name` twice in one function is one unknown | the solution |
 | `$(42)` | a number whose type follows from its use | `42.0f`, `42u`, ... |
+| `$to(e)` | C++ converts `e` here by itself; names no type (C.10, `strict.md`). Not in the mapper yet | `e` |
 | `wire $w EXPR` | a part of the next line's expression, drawn as its own node | spliced into the reader, with parentheses only if precedence needs them |
 | `grab name($a, $b) [captures]` + children | a body used as a function; the pins are its parameters. A pin may have a type: `grab done(voice& $v) [&sum]` | a lambda |
 | `${ f($0, $1) }` | a short grab without captures, inside an expression | a lambda |
@@ -540,7 +590,8 @@ tokens inside a line.
 ## C. The two-way resolve
 
 **State.** This section is what was built and measured. Order, speed and the machinery hold. The rules for *applying* answers
-do not: see "What was built, and what it decided". Answers are offered.
+do not: see "What was built, and what it decided". Answers are offered. C.3 and C.4 are the rules for text without conversion markers; C.10 has
+those for text with them.
 
 ### C.1 Who does what
 
@@ -774,6 +825,29 @@ A conflict is a marked hole; everything around it keeps its types.
 **Incomplete programs** are normal in the editor and in `atto check`. `atto build` refuses open holes, conflicts, spent
 budgets and unread files with a non-zero exit; today such cases can end in exit 0. `--stub` lets a function with holes
 throw, so the rest of a live program still runs.
+
+### C.10 Strict conversions
+
+`strict.md` has the whole rule. In short:
+
+- **Where C++ converts silently, the text has `$to(e)`.** `let int m = $to(s.size())`. The generator deletes it, so the C++ keeps its tokens.
+- It names no type. A name is either what Clang knows anyway, or it is the answer that a solver should find.
+- Free are tests, indices that are numbers, two operands of one type, and `T*` to `const T*`. Without these freedoms `src` would have 3,271 markers instead of 1,187.
+- **Both types known and a marker missing: an error**, with a click that writes it. The other way round too.
+
+What a use says about an open type:
+
+| Use | Says |
+|---|---|
+| declaration, argument, `return`, without a marker | this type. `T*` or `const T*` if it is a pointer |
+| operator or assignment to the open variable, without a marker | "this would fit". A class can have the same operator. It is certain only if the variable is an index or an open literal, and so a number |
+| with a marker | "not this type, but it converts" |
+| test, member call, template | nothing |
+
+The rules of C.4 are off in strict text: no promoted operand, no hint, no default. A plain `0` in a declaration is an `int`.
+
+**An offer therefore has two ranks**: *the text says so*, and *this would fit*. On complete text the first was never wrong in the test [built]. With a forgotten marker it can be, so it is still an
+offer.
 
 ---
 
@@ -1193,19 +1267,19 @@ crash, be restarted (Clang does not give memory back on undo) and be replaced wh
 
 ### H.2 Steps
 
-Changed after the measurements. What moved: the solver goes from step 4 to step 7 and shrinks, because it may not fill in anything by
+Changed after the measurements. Strict conversions add no step: they go into steps 2, 3 and 7. What moved before: the solver goes from step 4 to step 7 and shrinks, because it may not fill in anything by
 itself; the way from a concept graph to a running program does not need it and moves up.
 
 | # | Content | Useful by itself | Gate |
 |---|---|---|---|
 | 0 | the two prototypes | told us whether to go on | **done.** Mapper: go. Resolve: four of six criteria fired |
 | 1 | `import`, `gen`, `fmt`, `check` by `kernel.md` | any C++ as a reviewable outline | **reached with two reservations**: L2 on 2,619 of 2,620 files; opaque 1.13% on unseen code, but over 2% in single libraries. Open: a wider `mac` for `CHECK(x) << "text";`, and `raw` for one item instead of no import when L2 fails |
-| 2 | read-only atto tab in halugraph: outline, function, frames, wires by name; types and errors from Clang | a map of existing C++ code | the largest sample function pans smoothly; the same diagnostics as the compiler |
-| 3 | **the first usable version**: edit operations, undo, ids, layout; `wire`, `grab` with written pin types, open pins, `--stub`; the gestures of F.3 | people edit C++ as an atto graph | L3, L4 and the hygiene checks; the session of F.3. **Imported C++ stops here**: no holes, no solver |
+| 2 | read-only atto tab in halugraph: outline, function, frames, wires by name; types and errors from Clang; **where C++ converts, as a pill on the wire**, computed and not stored | a map of existing C++ code | the largest sample function pans smoothly; the same diagnostics as the compiler |
+| 3 | **the first usable version**: edit operations, undo, ids, layout; `wire`, `grab` with written pin types, open pins, `--stub`; the gestures of F.3; **an error for a silent conversion between two known types, with the fix** | people edit C++ as an atto graph | L3, L4 and the hygiene checks; the session of F.3. **Imported C++ stops here**: no holes, no solver |
 | 4 | `from` links, server-run builds, desktop and web target (was step 7) | concept graph to running page | one example on the desktop and in the preview |
 | 5 | `put` for `wire` and `grab`, `atto merge`, agent tools; no pin loop, no lock file | the C++ side can be edited; agents work in it | L5, L6 under random edits; merge cases |
 | 6 | `iterate`, `lock`; the main example runs, the audio check included | atto is back | the example on desktop |
-| 7 | offers (was step 4): holes in graphs drawn by hand, each with a list of answers and reasons. Nothing is applied. `$(..)` only if a use for it shows, since a plain number is right in 99.4% of the cases | two-way resolve as a help while drawing | first: grabs measured on unseen code with many callbacks, which the prototype did not have. Then a session: how often the wanted type is in the list, and how often a wrong offer is accepted |
+| 7 | offers (was step 4): holes in graphs drawn by hand, each with a list of answers in two ranks (C.10) and reasons. Nothing is applied. `$(..)` only if a use for it shows, since a plain number is right in 99.4% of the cases | two-way resolve as a help while drawing | first: grabs measured on unseen code with many callbacks, which the prototype did not have. Then a session: how often the wanted type is in the list, how often a wrong offer is accepted, and **how often a person forgets a marker beside an open type**. Only if that is rare can the first rank be applied without asking |
 | 8 | `meta`, reflection, inverses | types as values | the table in D.3 on `meta fn` |
 | 9 | `tap`, host, hot reload | instruments | state survives a reload |
 | 10 | WGSL | shaders in the same graph | Tint accepts; CPU and GPU agree within tolerance |
@@ -1218,7 +1292,7 @@ If everything after 2 is abandoned, a lossless C++ viewer in halugraph remains. 
 
 | atto today | Decision | Why |
 |---|---|---|
-| two-way resolve | **reduced**: offers in graphs drawn by hand, step 7; none in imported C++ | measured: applied by itself it is wrong too often |
+| two-way resolve | **reduced**: offers in graphs drawn by hand, step 7; none in imported C++ | measured twice: applied by itself it is wrong too often, or as soon as a conversion marker is forgotten |
 | bangs beside data | **kept**, step 3; order is the order of lines | no hidden order |
 | side bang | kept as a gesture, step 3: insert the next line | the same thing in text |
 | grab any node | **kept**, step 3; owned, header stored, captures written | four known defects |
@@ -1232,7 +1306,7 @@ If everything after 2 is abandoned, a lossless C++ viewer in halugraph remains. 
 | undefined symbols as values | changed: a hole, or `$splice(name)` in `meta` | C++ has no such value |
 | `iterate`, `lock` | kept as forms, step 6. `lock` is refused on the audio thread | good idioms |
 | other fixed node types, 38 in all | dropped; library calls and C++ statements | do not scale |
-| no silent conversions | changed: C++'s conversions apply and are visible; a *hole* never relies on one | needed for 1:1 |
+| no silent conversions | **kept**: `$to(e)` where C++ converts by itself, steps 2 and 3; conversions without loss are marked too, unlike today | the generator drops the marker, so 1:1 holds |
 | broadcasting `sin(vector)` | dropped; a library `map` | hides loops, changes overloads |
 | shadow nodes | dropped | derived; they leak into files today |
 | `f32`, `u8` | aliases in a small header | |
@@ -1246,7 +1320,8 @@ If everything after 2 is abandoned, a lossless C++ viewer in halugraph remains. 
    fills 34.1% of the holes that `auto` cannot fill. The earlier estimate (779 of 868 locals from the initialiser alone, 77 of the
    other 89 from uses) was made on 12 files and was too kind.
 2. **It is wrong too often to act alone. This happened too**: 38.5 harmful answers in 1,000, or 18.0 without parameters of exported
-   functions; the limit was 1. What is left of the risk: a person can accept a wrong offer, and that was not measured.
+   functions; the limit was 1. Strict text removes this while every marker is there, and 3.7% of the forgotten ones beside an open type bring it back unseen. What is
+   left of the risk: a person can accept a wrong offer, or forget a marker, and neither was measured with people.
 3. **It may still look like C++ in boxes.** F.3 brings ten of atto's gestures into the first usable version, and gives a
    session that can end the plan. What it cannot remove: the text in the nodes is C++, with its `&`, `::` and `<>`. For a
    person who liked atto because it was *not* C++, this is a loss that no gesture repays.
@@ -1266,19 +1341,22 @@ If everything after 2 is abandoned, a lossless C++ viewer in halugraph remains. 
 ## Decisions for the owner
 
 Questions 1 and 2 are decided, and so is the canvas (F.1, rule 1). The others are open. Questions 4 and 7 to 9 were changed or
-added after the measurements.
+added after the first measurements, 10 to 12 after the test with strict conversions.
 
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | Literals become C++'s: `1/2` is `0`, `42` is an `int`; the open literal is `$(42)`. This changes atto | **Decided: yes.** 1:1 fails without it. `$( )` also takes a constant expression, such as `$(1/2)` or `$(2*pi/48000)`, computed exactly and then given the type that is chosen for it. The editor flags a plain `1/2` where a floating-point value is wanted and offers the change with one click. Neither is built |
 | 2 | Imported C++ loses its white space, except single blank lines; one fixed style comes out | **Decided: yes** |
 | 3 | Fresh types only while the server answers; no second solver in the browser | **Yes** |
-| 4 | *Preferred* answers are applied at once with a mark, not only offered | **No.** The limit on wrong answers was missed by far. Offer only |
+| 4 | *Preferred* answers are applied at once with a mark, not only offered | **No.** Without markers the limit on wrong answers was missed by far. With all markers there it was met, but not with one in ten forgotten. Offer only, and ask again after the session of step 7 |
 | 5 | What do agents write by default: atto, or C++ that is imported? | **atto** for new work, so wires, grabs and links survive; import for existing code |
 | 6 | LLVM becomes part of the hosted workspace image, for both processor types | **Yes**, needed from step 2. Its real size on arm64 must be measured first |
 | 7 | Gestures before solver: step 3 is an editor without two-way resolve | **Yes**, more than before. The measurements leave no other order |
 | 8 | A third tracked file, the lock, for units with holes | **Not now.** With offers there are no unwritten types |
 | 9 | Is atto still worth it without a resolve that fills in types by itself? | **Yes, up to step 3**, because the mapper holds and the gestures never needed the solver. The session of F.3 then decides |
+| 10 | atto keeps "no silent conversions": `$to(e)` where C++ converts, an error if it is missing between two known types | **Yes.** It is today's rule, it costs 4 to 39 markers per 1,000 tokens, and every such mistake was found |
+| 11 | Are the markers of imported code written to the file, or only shown? | **Only shown.** All types are written there, so the marker says nothing that Clang does not know. In the file it would make other lines change with a type, and one text wrong for either desktop or web. In lines with a hole it is written |
+| 12 | A stricter language: a marker also at `T*` to `const T*` and between different operands of an overloaded operator | **Not now.** It would close some of the known gaps (`strict.md` 1.4), not all: arrays, braces, lambdas given to a library and functions found through a class stay. The first alone adds 163 markers to the 1,187 of `src`; the second was not counted, and there the marker would stand where nothing is converted |
 
 ---
 
@@ -1321,6 +1399,9 @@ The thresholds are judgements, not derived. They were not changed afterwards.
 25.7% of parameters; 34.1% and 22.4% filled; median 0.33 ms. So rows 2, 3, 4 and 5 of the table fired. Row 2 was measured again, as it demands:
 with initialisers only, 40.5 in 1,000 without literals.
 
+**Measured a third time with strict conversions** (`strict.md`, `resolve/STRICT.md`), same limits: rows 1, 2 and 6 pass on complete text, rows 4 and 5 fire on the new code.
+Row 3 passes there with 71.3%.
+
 **Second: the mapper** by `kernel.md`. The throwaway prototype passed one unseen library and stayed over the limit of 2% on
 another. The real importer has to reproduce both numbers, on these and on one more code base. "Every construct has a node"
 is then true for code without `#if` inside its constructs, and only for that. **Result:** the first number was reproduced (0.00% of 261,131
@@ -1354,6 +1435,7 @@ Each holds the counterexample that broke the first version. "Ran" says what was 
 | T13 | type functions backwards, shuffled | the table of D.3 | yes, in `resolve/tests`, with the exceptions named there |
 | T14 | a comment before each `;` and between random tokens of real files | L1, L2 | yes, in `mapper/tests` |
 | T15 | functions that call themselves, compiled with two sets of parameter types | the same answers for both | yes, in `resolve/tests` |
+| T16 | strict text that two types fit, compiled with both | nothing filled in | yes, in `resolve/tests` |
 
 ---
 
@@ -1382,4 +1464,6 @@ Each holds the counterexample that broke the first version. "Ran" says what was 
 | B1 | built: applied answers are wrong 38.5 times in 1,000 on unseen code | rule changed: offers only | C, H.2 |
 | B2 | built: under half of what `auto` leaves is filled | scope changed: no solver on imported C++ | H.2 |
 | B3 | built: three ordinary forms stopped the import of a file | format completed for comments before `;`, enums from macros, lambdas in aliases; a broken item becomes `raw` | `kernel.md` 6, 8, 9, 11 |
+| B4 | built: a use without a conversion marker does not always say its type | rule changed: operators, pointers and arrays only offer | C.10, `strict.md` 1.4 |
+| B5 | built: with every marker there, still under half of what `auto` leaves is filled | no change of the plan: strict conversions are for reading and checking | H.2 |
 | R3 | the design's own risk: C++ in boxes | gestures moved before the solver, with a session that can stop the plan | F.3, H.2 |

@@ -18,6 +18,7 @@ Rules rules_named(const std::string& name) {
     Rules r;
     if (name == "design") return r;
     r.design = false;
+    r.binds_references = name == "repaired";
     r.size_use_blocks_int = true;
     r.index_param_asks = false;
     r.shape_from_base = false;
@@ -44,6 +45,7 @@ struct Ask {
     QualType type;
     Weight weight;
     const char* why;
+    unsigned at = 0;                               // strict text: where it is said
 };
 
 struct Hole {
@@ -59,12 +61,23 @@ struct Hole {
     double real = 0;
     std::string shape;                             // list<?, ?, ?>
     std::vector<QualType> maybe;                   // fits, but another type is as likely: offered only
-    bool uninitialised = false;                    // `$_ x;`: could be an array
+    bool uninitialised = false;                    // `$_ x;`, or initialised as an array can be
     bool blocked = false;                          // the type decides the value and nothing says which
     bool pointed = false;                          // written with a decimal point
     bool read_float = false, wrote_float = false, own_hint = false, own_real = false;     // floating only through reads; a hint from an initialiser or assignment
     bool impossible = false;                       // a type function cannot give what is wanted
     int pin_of = -1;                               // index into grabs
+    // strict text
+    std::vector<Ask> exact, soft;                  // soft: an operator that a class or a pointer could have as well
+    std::vector<std::vector<QualType>> either;     // T* or const T*
+    std::vector<std::vector<QualType>> soft_either;    // the same from an operator
+    std::vector<std::vector<QualType>> overloads;  // one of these, exactly
+    bool index = false;                            // an index without a marker: a number, not a class
+    bool reference = false;                        // `$_& p`: what goes to a T* can be an array
+    bool numeric = false;                          // converted from or to a number; a class can be that too
+    bool assigned = false, structured = false, pointer = false;     // not an array; not a number; a raw pointer
+    int marked = 0;
+    bool named = false;
 };
 
 struct Grab {
@@ -89,10 +102,12 @@ struct Collector {
     std::set<const Expr*> busy;
     int questions = 0;
     bool own_signature_open = false;
+    const Text* text;
+    Places places;
     SourceLocation loc;
 
-    Collector(Service& x, const Probe& q, const Rules& r, size_t n)
-        : svc(x), s(x.sema()), c(s.getASTContext()), p(q), rules(r), holes(n), loc(x.function()->getLocation()) {}
+    Collector(Service& x, const Probe& q, const Rules& r, size_t n, const Text& t)
+        : svc(x), s(x.sema()), c(s.getASTContext()), p(q), rules(r), holes(n), text(&t), places{c, q}, loc(x.function()->getLocation()) {}
 
     // What is called, and what is left of it after the known arguments.
     struct Fn {
@@ -104,8 +119,10 @@ struct Collector {
         std::vector<Expr*> args;
         Expr* object = nullptr;
         QualType object_type;
-        bool open_set = false, is_operator = false;
+        bool open_set = false, is_operator = false, subscript = false;
         bool calls_itself = false;      // the function that is being solved is one of the candidates
+        bool members_only = false;      // an operator that must be a member of the known class
+        bool hidden = false;            // the class of an open argument could bring a function of its own
         TemplateArgumentListInfo targs;
         bool has_targs = false;
         std::vector<QualType> proto;    // call through a pointer: parameter types
@@ -231,6 +248,7 @@ struct Collector {
         if (auto* x = dyn_cast<BinaryOperator>(e)) {
             if (x->isLogicalOp()) return opaque(c.BoolTy, VK_PRValue);
             Expr *l = known(x->getLHS()), *r = known(x->getRHS());
+            if (strict() && !l != !r) if (Expr* k = sum_strict(x->getOpcode(), x->getLHS(), x->getRHS(), l, r)) return k;
             if (x->isAssignmentOp() && l) return opaque(l->getType(), VK_LValue);
             if (!l || !r) return nullptr;
             return ask_sema([&] { return s.BuildBinOp(svc.scope(), loc, x->getOpcode(), l, r); });
@@ -292,6 +310,7 @@ struct Collector {
         // `out << x` is `out`, whatever x is
         if (a && op == OO_LessLess && derives_from_stream(a->getType())) return opaque(a->getType(), VK_LValue);
         Expr* b = known(x->getArg(1));
+        if (strict() && !a != !b) if (Expr* k = sum_strict(BinaryOperator::getOverloadedOpcode(op), x->getArg(0), x->getArg(1), a, b)) return k;
         if (!a || !b) return nullptr;
         return ask_sema([&] { return s.BuildBinOp(svc.scope(), loc, BinaryOperator::getOverloadedOpcode(op), a, b); });
     }
@@ -438,7 +457,7 @@ struct Collector {
     // A pointer to B is as often made from a pointer to something derived from it.
     bool base_like(QualType t) {
         auto* r = t->getAsCXXRecordDecl();
-        return !rules.shape_from_base && r && r->hasDefinition() && r->isPolymorphic() && !r->isEffectivelyFinal();
+        return !strict() && !rules.shape_from_base && r && r->hasDefinition() && r->isPolymorphic() && !r->isEffectivelyFinal();
     }
     static bool smart(TemplateDecl* d) { return d->isInStdNamespace() && (d->getName() == "shared_ptr" || d->getName() == "unique_ptr" || d->getName() == "weak_ptr"); }
 
@@ -448,13 +467,15 @@ struct Collector {
         if (!is_open(pat)) return;
         pat = c.getCanonicalType(pat);
         QualType k = c.getCanonicalType(t);
-        if (hole_of(pat) >= 0 && !pat->isPointerType()) { ask(hole_of(pat), t, w, why); return; }
+        if (hole_of(pat) >= 0 && !pat->isPointerType()) { if (strict()) exact(hole_of(pat), t, w == Weight::init, why); else ask(hole_of(pat), t, w, why); return; }
         pat = pat.getNonReferenceType().getUnqualifiedType();
         k = k.getNonReferenceType().getUnqualifiedType();
         if (pat->isPointerType() && k->isPointerType()) {
             QualType a = pat->getPointeeType(), b = k->getPointeeType();
             if (hole_of(a) >= 0) {
                 if (a.isConstQualified()) b.removeLocalConst();
+                else if (strict() && w == Weight::use && b.isConstQualified()) { holes[hole_of(a)].either.push_back({b, b.getUnqualifiedType()}); return; }
+                if (strict()) { exact_ask(hole_of(a), b, why); return; }
                 if (w == Weight::use && base_like(b)) { holes[hole_of(a)].maybe.push_back(b); return; }
                 holes[hole_of(a)].asks.push_back({b, w, why});
                 return;
@@ -472,7 +493,7 @@ struct Collector {
         for (size_t i = 0; i < pa.size() && i < ka.size(); i++) {
             if (pa[i].getKind() == TemplateArgument::Type && ka[i].getKind() == TemplateArgument::Type) {
                 int h = hole_of(pa[i].getAsType());
-                if (h >= 0) { if (c.hasSameUnqualifiedType(pa[i].getAsType(), pat)) continue; if (smart(td) && base_like(ka[i].getAsType())) { holes[h].maybe.push_back(ka[i].getAsType()); continue; } holes[h].asks.push_back({ka[i].getAsType(), w, why}); }
+                if (h >= 0) { if (c.hasSameUnqualifiedType(pa[i].getAsType(), pat)) continue; if (smart(td) && base_like(ka[i].getAsType())) { holes[h].maybe.push_back(ka[i].getAsType()); continue; } if (strict()) exact_ask(h, ka[i].getAsType(), why); else holes[h].asks.push_back({ka[i].getAsType(), w, why}); }
                 else unify(pa[i].getAsType(), ka[i].getAsType(), w, why, depth + 1);
             } else if (pa[i].getKind() == TemplateArgument::Expression && ka[i].getKind() == TemplateArgument::Integral)
                 invert(pa[i].getAsExpr(), ka[i].getAsIntegral().getExtValue());
@@ -489,7 +510,7 @@ struct Collector {
         }
         for (auto& a : r.answers) {
             if (!a.value.empty()) holes[a.hole].values.insert(a.value);
-            else if (!a.type.isNull()) holes[a.hole].asks.push_back({a.type, Weight::use, "type function"});
+            else if (!a.type.isNull()) { if (strict()) exact_ask(a.hole, a.type, "type function"); else holes[a.hole].asks.push_back({a.type, Weight::use, "type function"}); }
             else holes[a.hole].shape = a.shape;
         }
         return true;
@@ -541,6 +562,7 @@ struct Collector {
     // The context wants a value of type t from e.
     void want(Expr* e, QualType t, Weight w, const char* why) {
         if (!e || t.isNull()) return;
+        if (strict()) return want_strict(e, t, w, why);
         e = skip(e);
         if (auto* l = as_lambda(e)) return grab_signature(l, t);
         if (auto* x = dyn_cast<InitListExpr>(e)) return init_list(t, x, w, why);
@@ -597,7 +619,7 @@ struct Collector {
             bool possible = goals.empty() || functions(goals, 0, false);
             keep.swap(holes);
             if (!possible) continue;
-            bool certain = std::all_of(keep.begin(), keep.end(), [](auto& h) { return h.maybe.empty(); });
+            bool certain = std::all_of(keep.begin(), keep.end(), [](auto& h) { return h.maybe.empty() && h.either.empty(); });
             if (all && certain && !picks_with(sh, f, given, keep)) continue;
             found.push_back(keep);
         }
@@ -605,11 +627,12 @@ struct Collector {
             std::vector<QualType> ts;
             std::set<std::string> vs;
             for (auto& k : found) {
-                for (auto& a : k[i].asks) if (std::none_of(ts.begin(), ts.end(), [&](QualType q) { return c.hasSameType(q, a.type); })) ts.push_back(a.type);
+                for (auto* list : {&k[i].asks, &k[i].exact}) for (auto& a : *list) if (std::none_of(ts.begin(), ts.end(), [&](QualType q) { return c.hasSameType(q, a.type); })) ts.push_back(a.type);
                 vs.insert(k[i].values.begin(), k[i].values.end());
             }
-            if (ts.size() == 1) holes[i].asks.push_back({ts[0], w, "shape"});
-            else if (ts.size() > 1) holes[i].options.push_back(ts);
+            if (ts.size() == 1) { if (strict()) exact_ask(i, ts[0], "shape"); else holes[i].asks.push_back({ts[0], w, "shape"}); }
+            else if (ts.size() > 1) (strict() ? holes[i].overloads : holes[i].options).push_back(ts);
+            for (auto& k : found) holes[i].either.insert(holes[i].either.end(), k[i].either.begin(), k[i].either.end());
             holes[i].values.insert(vs.begin(), vs.end());
             for (auto& k : found) holes[i].maybe.insert(holes[i].maybe.end(), k[i].maybe.begin(), k[i].maybe.end());
         }
@@ -621,8 +644,10 @@ struct Collector {
             if (!a.getArgument().isDependent()) { n.targs.addArgument(a); continue; }
             if (a.getArgument().getKind() == TemplateArgument::Type) {
                 int h = hole_of(a.getArgument().getAsType());
-                if (h < 0 || found[h].asks.size() != 1) return false;
-                QualType t = found[h].asks[0].type;
+                if (h < 0) return false;
+                auto& one = strict() ? found[h].exact : found[h].asks;
+                if (one.size() != 1) return false;
+                QualType t = one[0].type;
                 n.targs.addArgument(TemplateArgumentLoc(TemplateArgument(t), c.getTrivialTypeSourceInfo(t, loc)));
             } else if (a.getArgument().getKind() == TemplateArgument::Expression) {
                 int h = value_hole(a.getArgument().getAsExpr());
@@ -678,6 +703,7 @@ struct Collector {
     }
 
     void binary(BinaryOperatorKind op, Expr* l, Expr* r, CXXOperatorCallExpr* oc) {
+        if (strict()) return binary_strict(op, l, r, oc);
         int hl = hole_at(l), hr = hole_at(r);
         // -$(1) stands where $(1) would
         auto under_sign = [&](Expr* e, int& h) { if (auto* u = dyn_cast<UnaryOperator>(skip(e)); h < 0 && u && u->getOpcode() == UO_Minus) h = hole_at(u->getSubExpr()); };
@@ -754,6 +780,41 @@ struct Collector {
         sh.fns.push_back({d, m && !isa<CXXConstructorDecl>(m) && !m->isStatic()});
     }
 
+    // Every namespace that is known so far.
+    const std::vector<DeclContext*>& namespaces() {
+        static const FunctionDecl* at = nullptr;
+        static std::vector<DeclContext*> all;
+        if (at == svc.function()) return all;
+        at = svc.function();
+        all.clear();
+        std::function<void(DeclContext*)> go = [&](DeclContext* x) {
+            for (auto* d : x->noload_decls()) {
+                if (auto* n = dyn_cast<NamespaceDecl>(d)) { if (n->isFirstDecl()) all.push_back(n); go(n); }
+                else if (auto* l = dyn_cast<LinkageSpecDecl>(d)) go(l);
+            }
+        };
+        all.push_back(c.getTranslationUnitDecl());
+        go(c.getTranslationUnitDecl());
+        return all;
+    }
+    // Is there a function of this name, not found from here, that takes a class or an enum where an argument is open? If the
+    // argument has that type, C++ finds it. Friends of a template that was not used yet are not seen.
+    bool brings_function(DeclarationName n, const Shape& sh) {
+        for (auto* ns : namespaces())
+            for (auto* d : ns->getPrimaryContext()->lookup(n)) {
+                auto* u = d->getUnderlyingDecl();
+                auto* f = isa<FunctionTemplateDecl>(u) ? cast<FunctionTemplateDecl>(u)->getTemplatedDecl() : dyn_cast<FunctionDecl>(u);
+                if (!f || std::any_of(sh.fns.begin(), sh.fns.end(), [&](auto& g) { return g.d.getDecl()->getUnderlyingDecl()->getCanonicalDecl() == u->getCanonicalDecl(); })) continue;
+                if (sh.args.size() < f->getMinRequiredArguments() || (sh.args.size() > f->getNumParams() && !f->isVariadic() && !has_pack(f))) continue;
+                for (size_t i = 0; i < sh.args.size() && i < f->getNumParams(); i++) {
+                    QualType t = f->getParamDecl(i)->getType().getNonReferenceType();
+                    while (t->isPointerType()) t = t->getPointeeType();
+                    if (!known(sh.args[i]) && (t->isDependentType() || t->isRecordType() || t->isEnumeralType())) return true;
+                }
+            }
+        return false;
+    }
+
     void add_members(Shape& sh, QualType t, DeclarationName n) {
         auto* r = t.getNonReferenceType()->getAsCXXRecordDecl();
         if (!r) return;
@@ -778,6 +839,7 @@ struct Collector {
             sh.object = known(o->getArg(0));
             if (!sh.object) return false;
             for (unsigned i = 1; i < o->getNumArgs(); i++) sh.args.push_back(o->getArg(i));
+            sh.subscript = o->getOperator() == OO_Subscript;
             add_members(sh, sh.object->getType(), c.DeclarationNames.getCXXOperatorName(o->getOperator()));
             sh.object_type = sh.object->getType();
             return !sh.fns.empty();
@@ -802,6 +864,7 @@ struct Collector {
                 ADLResult adl;
                 s.ArgumentDependentLookup(o->getName(), loc, have, adl);
                 for (auto* d : adl) add_function(sh, DeclAccessPair::make(d, AS_none));
+                if (strict() && !rules.trust_operators && sh.open_set) sh.hidden = brings_function(o->getName(), sh);
             }
             return !sh.fns.empty();
         } else if (auto* o = dyn_cast<UnresolvedMemberExpr>(f)) {
@@ -951,11 +1014,12 @@ struct Collector {
         if (!r.result.isNull() && r.result->isUndeducedType()) r.result = {};
         for (size_t i = 0; i < n && i < fd->getNumParams(); i++) {
             QualType q = fd->getParamDecl(i)->getType();
-            if (!given[i + shift] && loose(i)) continue;
+            if (!given[i + shift] && (loose(i) || (strict() && t && only_from(t, fd, sh, given, i, shift)))) continue;
             r.params[i + shift] = q;
             if (!given[i + shift] || is_open(q)) continue;
             Expr* e = given[i + shift];
             if (isa<InitListExpr>(e)) continue;
+            if (rules.binds_references && q->isReferenceType()) { if (!binds(e, q)) { r.status = 0; return r; } continue; }
             auto k = s.TryImplicitConversion(e, q, false, Sema::AllowedExplicit::None, false, false, false);
             if (k.isBad()) { r.status = 0; return r; }
         }
@@ -1006,7 +1070,7 @@ struct Collector {
         return best->FoundDecl.getDecl()->getUnderlyingDecl()->getCanonicalDecl() == f.d.getDecl()->getUnderlyingDecl()->getCanonicalDecl();
     }
 
-    Verdict judge(const Shape& sh, QualType wanted) {
+    Verdict judge(const Shape& sh, QualType wanted, bool exact_result = false) {
         Verdict v;
         v.uncertain = is_closed(sh);
         size_t n = sh.args.size();
@@ -1029,9 +1093,14 @@ struct Collector {
             Side x = look(f, sh, given);
             if (!x.status) continue;
             if (!wanted.isNull() && !is_open(wanted) && !is_open(x.result) && !convertible(x.result, wanted)) continue;
+            if (exact_result && !is_open(wanted) && !is_open(x.result) && !places.same(x.result, wanted) && !places.free_pair(x.result, wanted)) continue;
+            if (text->reading != Text::plain && !fits_markers(sh, f, x, given)) continue;
             left.push_back({&f, x});
         }
-        if (any && (left.size() > 1 || sh.open_set)) {
+        bool unknown_type = false;          // the parameter's type may not be put in the place of a marked argument
+        if (strict()) for (size_t i = 0; i < n; i++) unknown_type |= !given[i] && place(sh.args[i]) != Place::exact;
+        if (unknown_type && left.size() > 1) v.uncertain = true;
+        if (any && !unknown_type && (left.size() > 1 || sh.open_set)) {
             std::vector<Left> keep;
             for (auto& l : left) {
                 std::vector<Expr*> full = given;
@@ -1060,8 +1129,21 @@ struct Collector {
                 if (!dup) v.asks[i].push_back(l.s.params[i]);
             }
         }
-        if (!same) v.result = {};
+        if (!same || (sh.hidden && any && !rules.trust_operators)) v.result = {};
         return v;
+    }
+
+    // Clang's TryImplicitConversion knows no references: a class never "converts" to `const T&`.
+    bool binds(Expr* e, QualType ref) {
+        QualType to = ref->getPointeeType(), from = e->getType();
+        if (e->hasPlaceholderType()) return true;
+        bool same = c.hasSameUnqualifiedType(from, to) || (from->isRecordType() && to->isRecordType() && s.IsDerivedFrom(loc, from, to));
+        if (from->isArrayType() && to->isArrayType()) same = true;
+        if (same && ref->isRValueReferenceType()) return !e->isLValue() && !(from.isConstQualified() && !to.isConstQualified());
+        if (same) return to.isConstQualified() || (e->isLValue() && !from.isConstQualified());
+        if (ref->isLValueReferenceType() && !to.isConstQualified()) return false;
+        auto k = s.TryImplicitConversion(e, to.getUnqualifiedType(), false, Sema::AllowedExplicit::None, false, false, false);
+        return !k.isBad();
     }
 
     bool convertible(QualType from, QualType to) {
@@ -1085,8 +1167,9 @@ struct Collector {
         }
     }
 
-    void apply(const Shape& sh, QualType wanted, bool subscript = false) {
-        Verdict v = judge(sh, wanted);
+    void apply(const Shape& sh, QualType wanted, bool subscript = false, bool exact_result = false) {
+        Verdict v = judge(sh, wanted, exact_result);
+        if (strict()) return apply_strict(sh, v, subscript);
         for (size_t i = 0; i < sh.args.size(); i++) {
             if (v.asks[i].empty()) continue;
             Expr* a = sh.args[i];
@@ -1108,6 +1191,326 @@ struct Collector {
         if (!o.empty()) holes[h].options.push_back(o);
     }
 
+    // ─── Strict text (docs/strict.md, 6.1) ───
+    // A declaration, an argument or a return without a marker says the type exactly. An operator does not: a class can have it
+    // too (`soft`), unless an index shows that it is a number. A marker only says that something converts.
+
+    enum class Place { exact, marked, unknown };
+    bool strict() const { return text->reading == Text::strict; }
+    unsigned current = 0;                       // where the last place was
+
+    Place place(Expr* e, Mark* m = nullptr) {
+        for (;;) {
+            e = Places::written(e);
+            if (auto* x = dyn_cast<ParenListExpr>(e); x && x->getNumExprs() == 1) { e = x->getExpr(0); continue; }
+            Span at;
+            if (!places.span(e, at)) return Place::unknown;
+            current = at.first;
+            if (text->reading == Text::partly && !text->known.count(at)) return Place::unknown;
+            if (auto i = text->marks.find(at); i != text->marks.end()) { if (m) *m = i->second; return Place::marked; }
+            auto* x = dyn_cast<ParenExpr>(e);
+            if (!x) return Place::exact;
+            e = x->getSubExpr();
+        }
+    }
+
+    void exact_ask(int h, QualType t, const char* why, bool soft = false) {
+        if (h < 0 || t.isNull() || t->isVoidType() || vague(t) || is_open(t) || t->isNullPtrType() || t->isFunctionType()) return;
+        (soft ? holes[h].soft : holes[h].exact).push_back({t, Weight::use, why, current});
+    }
+    // `T*` where `const T*` is wanted has no marker, so such a place leaves two answers. `init`: the hole receives.
+    void exact(int h, QualType t, bool init, const char* why, bool soft = false) {
+        if (t.isNull() || vague(t) || is_open(t)) return;
+        t = decay(t);
+        if (t->isPointerType() && !t->getPointeeType()->isFunctionType()) {
+            QualType to = t->getPointeeType();
+            if (init != to.isConstQualified()) {
+                either(h, t, soft && !rules.trust_operators);
+                return;
+            }
+        }
+        exact_ask(h, t, why, soft);
+    }
+    void either(int h, QualType pointer, bool soft) {
+        QualType a = pointer->getPointeeType(), b = a;
+        a.removeLocalConst();
+        b.addConst();
+        (soft ? holes[h].soft_either : holes[h].either).push_back({c.getPointerType(a), c.getPointerType(b)});
+    }
+    void named(int h, QualType t) {
+        if (h < 0 || t.isNull()) return;
+        holes[h].named = true;
+        exact_ask(h, decay(t), "named");
+    }
+    bool number(QualType t) { return !t.isNull() && !vague(t) && !is_open(t) && bare(t)->isArithmeticType(); }
+
+    // e stands inside a marker and t is wanted; one of them has a hole
+    void note_marked(Expr* e, QualType t, const Mark& m) {
+        if (int h = hole_at(e); h >= 0) { holes[h].marked++; holes[h].numeric |= number(t); named(h, m.source); }
+        if (t.isNull()) return;
+        for (int h : holes_in(t)) holes[h].marked++;
+        if (int h = hole_of(t); h >= 0) { holes[h].numeric |= number(type_of(e)); named(h, m.target); }
+    }
+
+    void want_strict(Expr* e, QualType t, Weight w, const char* why) {
+        e = Places::written(e);
+        if (auto* x = dyn_cast<ParenListExpr>(e); x && x->getNumExprs() == 1) e = Places::written(x->getExpr(0));
+        if (auto* l = as_lambda(e)) return grab_signature(l, t);
+        if (auto* x = dyn_cast<InitListExpr>(e)) return init_list(t, x, w, why);
+        Mark m;
+        Place at = place(e, &m);
+        if (at == Place::unknown) return;
+        if (at == Place::exact) return demand(e, t, why);
+        note_marked(e, t, m);
+        if (auto* x = dyn_cast<CallExpr>(skip(e)); x && !isa<CXXOperatorCallExpr>(x) && !is_open(t) && !is_move(x)) {
+            Shape sh;
+            if (shape(x, sh)) apply(sh, t);
+        }
+    }
+
+    static bool two_sides(Expr* e, BinaryOperatorKind& op, Expr*& l, Expr*& r) {
+        if (auto* x = dyn_cast<BinaryOperator>(e)) { op = x->getOpcode(); l = x->getLHS(); r = x->getRHS(); return true; }
+        auto* x = dyn_cast<CXXOperatorCallExpr>(e);
+        if (!x || x->getNumArgs() != 2 || x->getOperator() == OO_Call || x->getOperator() == OO_Subscript || x->getOperator() == OO_Arrow || x->getOperator() == OO_PlusPlus || x->getOperator() == OO_MinusMinus) return false;
+        op = BinaryOperator::getOverloadedOpcode(x->getOperator());
+        l = x->getArg(0);
+        r = x->getArg(1);
+        return true;
+    }
+
+    // The type of e is t, exactly.
+    void demand(Expr* e, QualType t, const char* why, bool soft = false) {
+        e = skip(e);
+        if (is_open(t)) { if (QualType u = type_of(e); !is_open(u)) unify(t, u, Weight::init, why); return; }
+        if (int h = hole_at(e); h >= 0) return exact(h, t, false, why, soft);
+        QualType plain = places.plain(t);
+        bool promoted = plain->isIntegerType() && c.hasSameType(plain, c.IntTy);      // the operand can be a smaller number, unless it is a literal
+        auto part = [&](Expr* x) {
+            if (int h = hole_at(x); promoted && !(h >= 0 && holes[h].literal)) return;
+            if (place(x) == Place::exact) demand(x, t, "result", true);
+        };
+        // `p + 7`: the 7 is a number of the result's type only if the other side is a number
+        auto number_side = [&](Expr* x) {
+            if (int h = hole_at(x); rules.trust_operators || (h >= 0 && holes[h].literal)) return true;
+            return number(type_of(x));
+        };
+        if (auto* x = dyn_cast<UnaryOperator>(e)) {
+            if ((x->getOpcode() == UO_Minus || x->getOpcode() == UO_Plus || x->getOpcode() == UO_Not) && plain->isArithmeticType()) part(x->getSubExpr());
+            if (x->getOpcode() == UO_AddrOf && plain->isPointerType() && !plain->getPointeeType()->isVoidType()) demand(x->getSubExpr(), plain->getPointeeType().getUnqualifiedType(), "address");
+            return;
+        }
+        if (auto* x = dyn_cast<ConditionalOperator>(e)) {
+            for (Expr* a : {x->getTrueExpr(), x->getFalseExpr()}) if (place(a) == Place::exact) demand(a, t, why, soft);
+            return;
+        }
+        BinaryOperatorKind op;
+        Expr *l, *r;
+        if (two_sides(e, op, l, r)) {
+            if (op == BO_Comma) return demand(r, t, why, soft);
+            if (!plain->isArithmeticType() || plain->isBooleanType() || BinaryOperator::isAssignmentOp(op) || BinaryOperator::isComparisonOp(op) || BinaryOperator::isLogicalOp(op) || BinaryOperator::isPtrMemOp(op)) return;
+            if (op == BO_Sub && c.hasSameType(plain, c.getCanonicalType(c.getPointerDiffType()))) return;     // could be two pointers
+            for (Expr* x : {l, r}) if (QualType u = type_of(x); !is_open(u) && !bare(u)->isArithmeticType()) return;     // `p + 7` is a pointer
+            if (number_side(r)) part(l);
+            if (!BinaryOperator::isShiftOp(op) && number_side(l)) part(r);
+            return;
+        }
+        if (soft && !rules.trust_operators) return;        // an operator says nothing certain about what is inside a call
+        if (auto* x = dyn_cast<CallExpr>(e); x && !isa<CXXOperatorCallExpr>(x)) {
+            if (is_move(x)) return demand(x->getArg(0), t, why);
+            Shape sh;
+            if (shape(x, sh)) {
+                apply(sh, t, false, true);
+                if (sh.has_targs && any_open(sh.targs)) return template_answers(sh, t, Weight::use);
+            }
+        }
+        if (QualType u = type_of(e); !vague(u) && is_open(u)) unify(u, t, Weight::use, "shape");
+    }
+
+    void binary_strict(BinaryOperatorKind op, Expr* l, Expr* r, CXXOperatorCallExpr* oc) {
+        if (op == BO_LAnd || op == BO_LOr || op == BO_Comma) return;
+        int hl = hole_at(l), hr = hole_at(r);
+        if (op == BO_Assign) {
+            QualType tl = type_of(l);
+            if (hl >= 0) {
+                holes[hl].assigned = true;
+                // a class can have an operator= for whatever stands here
+                if (is_null(r)) { holes[hl].pointer |= rules.trust_operators && place(r) == Place::exact; return; }
+                QualType u = type_of(r);
+                if (!rules.trust_operators && !is_open(u) && !as_lambda(r) && !isa<InitListExpr>(skip(r)) && place(r) == Place::exact) { exact(hl, u, true, "assignment", true); return; }
+                bool text = !is_open(u) && (decay(u)->isAnyCharacterType() || (decay(u)->isPointerType() && decay(u)->getPointeeType()->isAnyCharacterType()));
+                // `name = "x"` has no marker, and the class has an operator for it
+                if (text && place(r) == Place::exact) { exact(hl, u, true, "assignment", true); return; }
+                return want_strict(r, tl, Weight::use, "assignment");
+            }
+            if (vague(tl) || is_open(tl)) return;
+            if (!bare(tl)->isRecordType()) return want_strict(r, tl, Weight::use, "assignment");
+            Shape sh;
+            sh.args = {l, r};
+            sh.is_operator = sh.members_only = true;
+            add_members(sh, tl, c.DeclarationNames.getCXXOperatorName(OO_Equal));
+            if (!sh.fns.empty()) apply(sh, {});
+            return;
+        }
+        QualType tl = type_of(l), tr = type_of(r);
+        bool kl = !is_open(tl), kr = !is_open(tr);
+        if (kl == kr) return;
+        QualType t = decay(kl ? tl : tr);
+        if (t->isRecordType()) return class_operator(op, l, r, oc);
+        if (BinaryOperator::isShiftOp(op) || BinaryOperator::isShiftAssignOp(op)) return;
+        Mark ml, mr;
+        Place pl = place(l, &ml), pr = place(r, &mr);
+        if (pl == Place::unknown || pr == Place::unknown) return;
+        if (pl != Place::exact || pr != Place::exact) {
+            for (auto [h, mine, m, other] : {std::tuple(hl, pl, &ml, &mr), std::tuple(hr, pr, &mr, &ml)}) {
+                if (h < 0) continue;
+                holes[h].marked++;
+                holes[h].numeric |= number(t);
+                named(h, m->source);
+                if (mine == Place::exact) named(h, other->target);     // its type is the one the other side becomes
+            }
+            return;
+        }
+        if (t->isNullPtrType()) return;
+        Expr* open = kl ? r : l;
+        if (t->isPointerType()) {
+            if (BinaryOperator::isComparisonOp(op) || (op == BO_Sub && kr)) {
+                if (!rules.trust_operators) { if (int h = hole_at(open); h >= 0 && !t->getPointeeType()->isFunctionType()) either(h, t, true); return; }
+                // `name == "x"` has no marker either: a class of text has the operator
+                if (t->getPointeeType()->isAnyCharacterType()) { if (int h = hole_at(open); h >= 0) exact_ask(h, t, "operand", true); return; }
+                if (int h = hole_at(open); h >= 0) { exact(h, t, true, "operand"); exact(h, t, false, "operand"); }
+            }
+            return;
+        }
+        demand(open, t, "operand", !rules.trust_operators || !BinaryOperator::isComparisonOp(op));
+    }
+
+    // `$to(x) + y`: the sum has y's type, whatever x is.
+    Expr* sum_strict(BinaryOperatorKind op, Expr* l, Expr* r, Expr* kl, Expr* kr) {
+        Expr* k = kl ? kl : kr;
+        if (!BinaryOperator::isMultiplicativeOp(op) && !BinaryOperator::isAdditiveOp(op) && !BinaryOperator::isBitwiseOp(op)) return nullptr;
+        if (!number(k->getType()) || place(kl ? l : r) != Place::exact || place(kl ? r : l) != Place::marked) return nullptr;
+        if (int h = hole_at(kl ? r : l); !rules.trust_operators && !(h >= 0 && holes[h].literal)) return nullptr;      // a class derived from one with this operator
+        return ask_sema([&] { return s.BuildBinOp(svc.scope(), loc, op, k, k); });
+    }
+
+    void cases_strict(SwitchStmt* w, int h) {
+        for (auto* k = w->getSwitchCaseList(); k; k = k->getNextSwitchCase()) {
+            auto* v = dyn_cast<CaseStmt>(k);
+            if (!v || v->getLHS()->isTypeDependent()) continue;
+            Mark m;
+            Place at = place(v->getLHS(), &m);
+            if (at == Place::exact) exact_ask(h, bare(Places::written(v->getLHS())->getType()), "case");
+            else if (at == Place::marked) { holes[h].marked++; holes[h].numeric = true; named(h, m.target); }
+        }
+    }
+
+    void arms_strict(ConditionalOperator* x) {
+        auto arm = [&](Expr* a, Expr* b) {
+            Mark ma, mb;
+            Place pa = place(a, &ma), pb = place(b, &mb);
+            if (pa == Place::unknown || pb == Place::unknown || type_of(a).isNull() || !is_open(type_of(a))) return;
+            QualType t = type_of(b);
+            if (is_open(t) || t->isNullPtrType()) return;
+            int h = hole_at(a);
+            if (pa == Place::exact && pb == Place::exact) {
+                if (QualType d = decay(t); !rules.trust_operators && d->isPointerType() && !d->getPointeeType()->isFunctionType()) { if (h >= 0) either(h, d, false); return; }
+                demand(a, t, "other arm");
+                if (h >= 0 && decay(t)->isPointerType()) exact(h, t, true, "other arm");
+            } else if (h >= 0) { holes[h].marked++; named(h, ma.source); if (pa == Place::exact) named(h, mb.target); }
+        };
+        arm(x->getTrueExpr(), x->getFalseExpr());
+        arm(x->getFalseExpr(), x->getTrueExpr());
+    }
+
+    // An argument is marked exactly if this candidate converts it.
+    bool fits_markers(const Shape& sh, const Fn& f, const Side& x, const std::vector<Expr*>& given) {
+        for (size_t i = 0; i < given.size() && i < x.params.size(); i++) {
+            if (!given[i] || x.params[i].isNull() || is_open(x.params[i]) || isa<InitListExpr>(given[i])) continue;
+            if (sh.is_operator && i == 0) continue;
+            Mark m;
+            Place at = place(sh.args[i], &m);
+            if (at == Place::unknown || (sh.subscript && bare(x.params[i])->isIntegerType())) continue;
+            QualType t = Places::written(given[i])->getType();
+            if (t->isPlaceholderType() || as_lambda(given[i])) continue;
+            if ((at == Place::exact) != (places.same(t, x.params[i]) || places.free_pair(t, x.params[i]))) return false;
+            if (at == Place::marked && !m.target.isNull() && !places.same(m.target, x.params[i])) return false;
+        }
+        return true;
+    }
+
+    void apply_strict(const Shape& sh, const Verdict& v, bool subscript) {
+        for (size_t i = 0; i < sh.args.size(); i++) {
+            Expr* a = sh.args[i];
+            if (v.asks[i].empty() || (sh.is_operator && i == 0 && known(a))) continue;
+            if (as_lambda(a) || isa<InitListExpr>(skip(a))) { if (v.asks[i].size() == 1 && !v.neutral[i] && !(v.uncertain && v.left > 1)) want_strict(a, v.asks[i][0], Weight::use, "argument"); continue; }
+            Mark m;
+            Place at = place(a, &m);
+            if (at == Place::unknown) continue;
+            if (auto* x = dyn_cast<CallExpr>(skip(a)); at == Place::exact && x && is_move(x)) a = x->getArg(0);
+            bool all_numbers = true, index = false;
+            for (auto t : v.asks[i]) { all_numbers &= number(t); index |= subscript && !is_open(t) && bare(t)->isIntegerType(); }
+            bool sure = !v.neutral[i] && !(v.uncertain && v.left > 1);
+            if (index) { if (int h = hole_at(a); h >= 0 && sure && all_numbers && at == Place::exact) holes[h].index = true; continue; }
+            // C++ also looks for the operator, or for a function of this name, in the class that is not known yet
+            const bool soft = !rules.trust_operators && ((sh.is_operator && !sh.members_only) || sh.hidden);
+            if (at == Place::marked) { note_marked(a, v.asks[i].size() == 1 || all_numbers ? v.asks[i][0] : QualType(), m); continue; }
+            if (sure && v.asks[i].size() == 1) { demand(a, v.asks[i][0], sh.is_operator ? "operator" : "argument", soft); continue; }
+            int h = hole_at(a);
+            if (h < 0) continue;
+            std::vector<QualType> o;
+            for (auto t : v.asks[i]) {
+                if (is_open(t)) { sure = false; continue; }
+                t = decay(t);
+                if (t->isNullPtrType()) continue;
+                o.push_back(t);
+                if (t->isPointerType() && t->getPointeeType().isConstQualified()) o.push_back(c.getPointerType(t->getPointeeType().getUnqualifiedType()));
+            }
+            if (!o.empty()) (sure && !soft ? holes[h].overloads : holes[h].options).push_back(o);
+        }
+    }
+
+    void variable_strict(VarDecl* v) {
+        QualType t = v->getType();
+        Expr* i = v->getInit();
+        int h = hole_of(t);
+        if (Expr* r = range_of(v)) {
+            Mark m;
+            Place at = place(r, &m);
+            if (at == Place::marked) { for (int g : holes_in(t)) holes[g].marked++; if (h >= 0) named(h, m.target); }
+            if (at != Place::exact) return;
+            QualType e = element(type_of(r));
+            if (!e.isNull() && is_open(t) && !is_open(e)) unify(t, e, Weight::init, "loop range");
+            return;
+        }
+        if (!i && h >= 0) holes[h].uninitialised = true;
+        if (!i || t->isUndeducedType() || t->getContainedDeducedType()) return;
+        if (auto* l = dyn_cast<ParenListExpr>(i)) {
+            if (!is_open(t)) return construct(t, ArrayRef<Expr*>(l->getExprs(), l->getNumExprs()), true);
+            // `$_ v(x)`: a written constructor call has no marker
+            if (h >= 0 && l->getNumExprs() == 1) if (QualType u = type_of(l->getExpr(0)); !is_open(u) && !u->isNullPtrType()) holes[h].maybe.push_back(decay(u));
+            return;
+        }
+        if (!is_open(t)) {
+            if (auto* k = dyn_cast<CXXConstructExpr>(i); k && !i->isInstantiationDependent() && !as_lambda(i)) return;
+            return want_strict(i, t, Weight::init, "initialiser");
+        }
+        if (h < 0) {
+            if (auto* l = dyn_cast<InitListExpr>(skip(i))) init_list(t, l, Weight::init, "initialiser");
+            else want_strict(i, t, Weight::init, "initialiser");
+            return;
+        }
+        // the same where Clang keeps the argument without its parentheses
+        if (!rules.trust_operators && v->getInitStyle() == VarDecl::CallInit) { if (QualType u = type_of(i); !is_open(u) && !u->isNullPtrType()) holes[h].maybe.push_back(decay(u)); return; }
+        if (isa<InitListExpr>(skip(i))) { holes[h].uninitialised = true; return; }     // `$_ a = {}`: an array as well
+        if (is_null(i)) { holes[h].pointer |= place(i) == Place::exact; return; }
+        if (isa<StringLiteral>(skip(i)) && place(i) == Place::exact) { holes[h].uninitialised |= !rules.trust_operators; exact(h, i->getType(), true, "initialiser", true); return; }     // or an array of characters
+        if (t->isReferenceType() && place(i) == Place::exact) {
+            if (QualType u = type_of(i); !is_open(u)) { if (t->getPointeeType().isConstQualified() && !u.getNonReferenceType()->isArrayType()) exact(h, u, true, "initialiser"); else exact_ask(h, bare(u), "initialiser"); }
+            return;
+        }
+        want_strict(i, t, Weight::init, "initialiser");
+    }
+
     // ─── Initialisation ───
 
     void construct(QualType t, ArrayRef<Expr*> args, bool written_out = false) {
@@ -1127,13 +1530,31 @@ struct Collector {
         apply(sh, {});
     }
 
+    // `{x}` can start a class or an array one level further in, or be a copy of the whole.
+    bool nests(QualType t) {
+        t = bare(t);
+        if (t->isArrayType()) return true;
+        auto* r = t->getAsCXXRecordDecl();
+        return r && r->hasDefinition() && r->isAggregate();
+    }
     void init_list(QualType t, InitListExpr* x, Weight w, const char* why) {
         if (vague(t)) return;
         t = t.getNonReferenceType();
-        if (auto* a = c.getAsArrayType(t)) { for (auto* e : x->inits()) want(e, a->getElementType(), w, why); return; }
+        const bool careful = strict() && !rules.trust_operators;
+        auto item = [&](Expr* e, QualType q, bool unclear) {
+            if (!careful || !unclear) return want(e, q, w, why);
+            if (int h = hole_at(e); h >= 0 && !is_open(q) && place(e) == Place::exact) holes[h].maybe.push_back(decay(q));
+        };
+        if (auto* a = c.getAsArrayType(t)) { for (auto* e : x->inits()) item(e, a->getElementType(), nests(a->getElementType())); return; }
         if (is_open(t)) {
             if (auto* k = t->getAs<TemplateSpecializationType>(); k && k->getTemplateName().getAsTemplateDecl() && k->getTemplateName().getAsTemplateDecl()->isInStdNamespace() && !element(t).isNull())
-                for (auto* e : x->inits()) if (Expr* q = known(e); q && literal(e).isNull()) unify(element(t), q->getType(), Weight::use, "element");
+                for (auto* e : x->inits()) {
+                    Expr* q = known(e);
+                    if (!q || !literal(e).isNull()) continue;
+                    // `{p, q}` can be two elements or a range; two numbers without a marker are elements
+                    if (careful && (place(e) != Place::exact || !number(q->getType()))) { if (int h = hole_of(element(t)); h >= 0 && place(e) == Place::exact) holes[h].maybe.push_back(decay(q->getType())); continue; }
+                    unify(element(t), q->getType(), Weight::use, "element");
+                }
             return;
         }
         auto* r = t->getAsCXXRecordDecl();
@@ -1143,7 +1564,7 @@ struct Collector {
             unsigned i = 0;
             for (auto* f : r->fields()) {
                 if (i >= x->getNumInits() || isa<DesignatedInitExpr>(x->getInit(i))) break;
-                want(x->getInit(i++), f->getType(), w, "field");
+                item(x->getInit(i++), f->getType(), nests(f->getType()) || x->getNumInits() == 1);
             }
             for (auto* e : x->inits())
                 if (auto* d = dyn_cast<DesignatedInitExpr>(e); d && d->size() == 1 && d->getDesignator(0)->isFieldDesignator())
@@ -1154,12 +1575,13 @@ struct Collector {
             auto* k = dyn_cast<CXXConstructorDecl>(d->getUnderlyingDecl());
             if (!k || !k->getNumParams()) continue;
             QualType el;
-            if (s.isStdInitializerList(k->getParamDecl(0)->getType(), &el)) { for (auto* e : x->inits()) want(e, el, w, "element"); return; }
+            if (s.isStdInitializerList(k->getParamDecl(0)->getType(), &el)) { for (auto* e : x->inits()) item(e, el, true); return; }
         }
         construct(t, x->inits());
     }
 
     void variable(VarDecl* v) {
+        if (strict()) return variable_strict(v);
         QualType t = v->getType();
         Expr* i = v->getInit();
         if (Expr* r = range_of(v)) {
@@ -1219,7 +1641,11 @@ struct Collector {
         int g = grab_index(l);
         if (g >= 0) grabs[g].signature = true;
         auto* op = l->getCallOperator();
-        for (unsigned i = 0; i < op->getNumParams() && i < f->getNumParams(); i++) unify(op->getParamDecl(i)->getType(), f->getParamType(i), Weight::use, "receiver");
+        for (unsigned i = 0; i < op->getNumParams() && i < f->getNumParams(); i++) {
+            QualType t = op->getParamDecl(i)->getType();
+            if (int h = hole_of(t); strict() && !rules.trust_operators && h >= 0) { if (!is_open(f->getParamType(i))) holes[h].maybe.push_back(decay(f->getParamType(i))); continue; }     // the lambda may convert, and no marker can show it
+            unify(t, f->getParamType(i), strict() ? Weight::init : Weight::use, "receiver");
+        }
     }
 
     void call_lambda(LambdaExpr* l, ArrayRef<Expr*> args) {
@@ -1227,7 +1653,8 @@ struct Collector {
         for (unsigned i = 0; i < op->getNumParams() && i < args.size(); i++) {
             QualType t = op->getParamDecl(i)->getType();
             if (is_open(t)) {
-                if (QualType k = literal(args[i]); !k.isNull()) { if (int h = hole_of(t); h >= 0) ask(h, k, Weight::hint, "literal"); }
+                if (strict() && place(args[i]) != Place::exact) { for (int h : holes_in(t)) holes[h].marked++; continue; }
+                if (QualType k = literal(args[i]); !k.isNull() && (!strict() || k->isNullPtrType())) { if (int h = hole_of(t); h >= 0) ask(h, k, Weight::hint, "literal"); }
                 else if (Expr* k = known(args[i])) unify(t, k->getType(), Weight::init, "caller in this function");
             } else want(args[i], t, Weight::use, "argument");
         }
@@ -1250,6 +1677,11 @@ struct Collector {
                 if (!holes[h].fractional) holes[h].number = llvm::APSInt(llvm::APInt(64, uint64_t(int64_t(holes[h].real)), true), false);
             }
         }
+        Expr* base = nullptr;            // *x and x[i]: not a number
+        if (auto* u = dyn_cast<UnaryOperator>(e); u && u->getOpcode() == UO_Deref) base = u->getSubExpr();
+        if (auto* a = dyn_cast<ArraySubscriptExpr>(e)) base = a->getLHS();
+        if (auto* o = dyn_cast<CXXOperatorCallExpr>(e); o && ((o->getOperator() == OO_Star && o->getNumArgs() == 1) || o->getOperator() == OO_Subscript || o->getOperator() == OO_Arrow)) base = o->getArg(0);
+        if (int h = base ? hole_at(base) : -1; h >= 0) holes[h].structured = true;
         if (auto* m = dyn_cast<CXXDependentScopeMemberExpr>(e); m && !m->isImplicitAccess())
             if (int h = hole_at(m->getBase()); h >= 0 && m->getMember().isIdentifier()) holes[h].members.insert((m->isArrow() ? "->" : ".") + m->getMember().getAsString());
     }
@@ -1293,6 +1725,7 @@ struct Collector {
         }
         if (auto* w = dyn_cast<SwitchStmt>(x)) later([=, this] {
             int h = hole_at(w->getCond());
+            if (strict() && h >= 0) return cases_strict(w, h);
             for (auto* k = w->getSwitchCaseList(); k && h >= 0; k = k->getNextSwitchCase())
                 if (auto* v = dyn_cast<CaseStmt>(k)) if (Expr* e = known(v->getLHS()); e && skip(e)->getType()->isEnumeralType()) ask(h, skip(e)->getType(), Weight::use, "case");
         });
@@ -1318,11 +1751,13 @@ struct Collector {
             later([=, this] {
                 if (int h = hole_at(x->getRHS()); h >= 0) holes[h].size_use = true;
                 Expr* b = known(x->getLHS());
+                if (int h = strict() ? hole_at(x->getRHS()) : -1; h >= 0 && b && decay(b->getType())->isPointerType() && place(x->getRHS()) == Place::exact) holes[h].index = true;
                 if (!b || !b->getType()->isRecordType()) return;
                 Shape sh;
                 sh.object = b;
                 sh.object_type = b->getType();
                 sh.args = {x->getRHS()};
+                sh.subscript = true;
                 add_members(sh, b->getType(), c.DeclarationNames.getCXXOperatorName(OO_Subscript));
                 if (!sh.fns.empty()) apply(sh, {}, true);
             });
@@ -1349,15 +1784,17 @@ struct Collector {
             if (!is_open(t)) later([=, this] {
                 std::vector<Expr*> a(x->arg_begin(), x->arg_end());
                 if (a.size() == 1 && isa<InitListExpr>(a[0])) init_list(t, cast<InitListExpr>(a[0]), Weight::init, "initialiser");
-                else if (t->isRecordType()) construct(t, a, true);
+                else if (t->isRecordType() && !(strict() && a.size() == 1)) construct(t, a, true);
             });
         } else if (auto* x = dyn_cast<CXXNewExpr>(e)) {
+            if (auto n = x->getArraySize(); strict() && n && *n) later([=, this] { if (int h = hole_at(*n); h >= 0 && place(*n) == Place::exact) holes[h].index = true; });
             if (!is_open(x->getAllocatedType()) && x->getInitializer()) later([=, this] {
                 if (auto* l = dyn_cast<ParenListExpr>(x->getInitializer())) construct(x->getAllocatedType(), ArrayRef<Expr*>(l->getExprs(), l->getNumExprs()));
                 else want(x->getInitializer(), x->getAllocatedType(), Weight::init, "initialiser");
             });
         } else if (auto* x = dyn_cast<ConditionalOperator>(e)) {
             later([=, this] {
+                if (strict()) return arms_strict(x);
                 auto arm = [&](Expr* a, Expr* b) {
                     int h = hole_at(a);
                     if (h < 0) return;
@@ -1385,6 +1822,24 @@ struct Collector {
         return l && grab_index(l) >= 0 ? l : nullptr;
     }
 
+    // Strict: the type of parameter i comes only from the open argument, or from a default that it would replace.
+    bool only_from(FunctionTemplateDecl* t, FunctionDecl* fd, const Shape& sh, const std::vector<Expr*>& given, size_t i, size_t shift) {
+        auto* f = t->getTemplatedDecl();
+        if (i >= f->getNumParams()) return true;
+        auto* ps = t->getTemplateParameters();
+        auto uses = [&](size_t n) {
+            llvm::SmallBitVector used(ps->size());
+            TemplateArgument pattern(f->getParamDecl(n)->getType());
+            s.MarkUsedTemplateParameters(ArrayRef<TemplateArgument>(pattern), ps->getDepth(), used);
+            return used;
+        };
+        llvm::SmallBitVector mine = uses(i), others(ps->size());
+        for (unsigned q = 0; q < ps->size() && sh.has_targs && q < sh.targs.size(); q++) others.set(q);
+        for (size_t n = 0; n + shift < given.size() && n < f->getNumParams(); n++) if (n != i && given[n + shift]) others |= uses(n);
+        for (unsigned q = 0; q < ps->size(); q++) if (mine[q] && !others[q]) return true;
+        return false;
+    }
+
     // f<$a>(x) and v.push_back(x) with v: vector<$a>: an open parameter is asked for the type of its argument
     void reverse_params(const Shape& sh) {
         if (sh.open_class.isNull() && !(sh.has_targs && any_open(sh.targs))) return;
@@ -1403,6 +1858,12 @@ struct Collector {
         }
         for (size_t i = 0; i < given.size(); i++) {
             if (seen[i].size() != 1) continue;
+            if (strict()) {
+                if (place(sh.args[i]) != Place::exact) { for (int h : holes_in(seen[i][0])) holes[h].marked++; continue; }
+                if (QualType k = literal(sh.args[i]); !k.isNull() && k->isNullPtrType()) continue;
+                unify(seen[i][0], given[i]->getType(), Weight::init, "parameter");
+                continue;
+            }
             if (QualType k = literal(sh.args[i]); !k.isNull()) { if (int h = hole_of(seen[i][0]); h >= 0) ask(h, k, Weight::hint, "literal"); }
             else unify(seen[i][0], given[i]->getType(), Weight::use, "parameter");
         }
@@ -1410,7 +1871,10 @@ struct Collector {
 
     void run(std::mt19937* rng) {
         QualType r = isa<CXXConstructorDecl, CXXDestructorDecl>(svc.function()) ? c.VoidTy : svc.function()->getReturnType();
+        auto references = [&](CXXMethodDecl* f) { for (auto* q : f->parameters()) if (int h = q->getType()->isReferenceType() ? hole_of(q->getType()) : -1; h >= 0) holes[h].reference = true; };
+        references(p.fn->getCallOperator());
         walk(p.fn->getBody(), r);
+        for (auto& g : grabs) references(g.fn->getCallOperator());
         if (rng) std::shuffle(work.begin(), work.end(), *rng);
         for (auto& f : work) f();
     }
@@ -1488,7 +1952,16 @@ struct Solver {
     }
     static bool has_lambda(const std::string& body) { return body.find('[') != std::string::npos; }
 
+    // Every place that is decided in this probe has a marker in the text, or has none in both.
+    static constexpr unsigned marker_id = 1u << 29;
     Probe parse(const std::vector<Meaning>& m) {
+        Probe p = plain_parse(m);
+        if (r.text.reading == Text::strict && r.text.check && p.fn)
+            for (auto& [at, marked] : decided(edges(svc, p, r.own_signature_open)))
+                if (marked != bool(r.text.marks.count(at))) p.errors.insert({at.first, marker_id + at.second, marked ? "a marker is missing" : "nothing is converted here"});
+        return p;
+    }
+    Probe plain_parse(const std::vector<Meaning>& m) {
         out.probes++;
         if (r.form == ProbeForm::generic) return svc.parse(r.params, r.body, m, r.form);
         if (form == ProbeForm::generic) {
@@ -1505,7 +1978,93 @@ struct Solver {
         v.push_back(t);
     }
 
+    std::vector<Proposal> propose_strict(Collector& k) {
+        auto& c = k.c;
+        std::vector<Proposal> ps;
+        out.reports.clear();
+        for (size_t i = 0; i < k.holes.size(); i++) {
+            auto& h = k.holes[i];
+            auto& a = out.holes[i];
+            if (!mean[i].open() || refused.count(i)) continue;
+            a = {};
+            a.shape = h.shape;
+            a.named = h.named;
+            if (h.impossible) { a.state = State::conflict; a.why_open = "refused"; continue; }
+            if (mean[i].is_value) {
+                if (h.values.size() == 1 && !h.value_blocked) ps.push_back({int(i), {}, *h.values.begin(), false, "constant"});
+                else if (h.values.size() > 1) a.state = State::several, a.why_open = "disagree";
+                continue;
+            }
+            auto fits = [&](QualType t) { return k.has_members(t, h) && k.holds(t, h); };
+            auto leave = [&](const std::vector<QualType>& offers, const char* why) { a.state = State::several; a.offers = offers; a.why_open = why; };
+            auto propose = [&](QualType t, const std::vector<Ask>& from, const char* other) {
+                if (!fits(t)) { a.state = State::conflict; a.offers = {t}; a.why_open = "refused"; for (auto& q : from) out.reports.push_back({q.at, int(i), "refused"}); return; }
+                if (t->isPointerType() && (h.uninitialised || (h.reference && !r.rules.trust_operators)) && !h.assigned) return leave({t}, "two answers");       // or an array
+                std::string why;
+                for (auto& q : from) if (c.hasSameType(q.type, t) && (why.empty() || q.why < why)) why = q.why;
+                ps.push_back({int(i), t, "", true, why.empty() ? other : why});
+            };
+            std::vector<QualType> hard, soft;
+            for (auto& q : h.exact) unique(c, hard, q.type);
+            for (auto& q : h.soft) unique(c, soft, q.type);
+            bool pointer_like = h.structured || h.pointer || !h.members.empty() || std::any_of(hard.begin(), hard.end(), [](QualType t) { return !t->isArithmeticType(); });
+            const bool no_pointer = !h.pointer && !hard.empty() && std::none_of(hard.begin(), hard.end(), [](QualType t) { return t->isPointerType(); });
+            // an operator says "a number of this type"; a pointer or a class can have the operator as well
+            std::erase_if(soft, [&](QualType t) { return t->isPointerType() ? no_pointer : pointer_like; });
+            const bool raw = h.pointer || !h.either.empty();        // no class: something else says that it is a pointer
+            bool sure = (r.rules.trust_operators ? h.numeric : h.index) || h.literal || !hard.empty();
+            for (auto t : soft) if (t->isPointerType() ? h.pointer || (raw && !r.rules.trust_operators) : sure) unique(c, hard, t);
+            auto among = [&](const std::vector<QualType>& v, QualType t) { return std::any_of(v.begin(), v.end(), [&](QualType u) { return c.hasSameType(t, u); }); };
+            auto disagree = [&] {
+                for (auto* list : {&h.exact, &h.soft}) for (auto& q : *list) out.reports.push_back({q.at, int(i), "disagree"});
+                leave(hard, "disagree");
+            };
+            if (hard.size() > 1) { disagree(); continue; }
+            std::vector<std::vector<QualType>> sets = h.either;
+            if (raw) sets.insert(sets.end(), h.soft_either.begin(), h.soft_either.end());
+            sets.insert(sets.end(), h.overloads.begin(), h.overloads.end());
+            if (hard.size() == 1) {
+                bool inside = true;
+                for (auto& o : h.either) if (!among(o, hard[0])) { for (auto t : o) unique(c, hard, t); inside = false; }
+                if (!inside) { disagree(); continue; }
+                std::vector<Ask> all = h.exact;
+                all.insert(all.end(), h.soft.begin(), h.soft.end());
+                propose(hard[0], all, "exact");
+                continue;
+            }
+            if (!sets.empty()) {
+                std::vector<QualType> both = sets[0];
+                for (auto& o : sets) std::erase_if(both, [&](QualType t) { return !among(o, t); });
+                std::erase_if(both, [&](QualType t) { return !fits(t); });
+                std::vector<QualType> once;
+                for (auto t : both) unique(c, once, t);
+                if (once.size() == 1) { propose(once[0], {}, "only common option"); continue; }
+                if (once.size() == 2 && once[0]->isPointerType() && c.hasSimilarType(once[0], once[1])) {
+                    // T* or const T*: a use that a pointer to const cannot have decides
+                    QualType loose = once[0]->getPointeeType().isConstQualified() ? once[1] : once[0], tight = c.hasSameType(loose, once[0]) ? once[1] : once[0];
+                    auto m = mean;
+                    m[i].type = tight;
+                    const ProbeForm keep = form;         // the hole is open again afterwards
+                    const bool changed = worse(parse(m));
+                    form = keep;
+                    if (changed) { propose(loose, {}, "changed through it"); continue; }
+                }
+                if (once.empty()) { for (auto& o : sets) for (auto t : o) unique(c, once, t); hard = once; disagree(); continue; }
+                leave(once, "two answers");
+                continue;
+            }
+            std::vector<QualType> offers = soft;
+            for (auto& o : h.soft_either) for (auto t : o) unique(c, offers, t);
+            for (auto t : h.maybe) unique(c, offers, t);
+            for (auto& o : h.options) for (auto t : o) unique(c, offers, t);
+            if (!offers.empty()) { leave(offers, "two answers"); continue; }
+            a.why_open = h.marked ? "marked" : "silent";
+        }
+        return ps;
+    }
+
     std::vector<Proposal> propose(Collector& k) {
+        if (k.strict()) return propose_strict(k);
         auto& c = k.c;
         std::vector<Proposal> ps;
         std::vector<bool> waiting(k.holes.size()), hinted(k.holes.size());
@@ -1668,7 +2227,11 @@ struct Solver {
                 else none.insert(h);
             }
         }
-        for (auto& [h, t] : pins) if (mean[h].open()) k.holes[h].asks = {{t, Weight::use, "receiver"}};
+        for (auto& [h, t] : pins) {
+            if (!mean[h].open()) continue;
+            if (k.strict() && !r.rules.trust_operators) k.holes[h].maybe.push_back(t);
+            else k.holes[h].asks = k.holes[h].exact = {{t, Weight::use, "receiver"}};
+        }
     }
     std::map<int, QualType> pins;
     std::set<int> none;
@@ -1709,10 +2272,11 @@ struct Solver {
         return unknown && r.isNull() ? QualType() : r;
     }
 
+    std::vector<unsigned> failed;       // where the last probe that was worse went wrong
     bool worse(const Probe& a) {
-        if (!a.fn) return true;
-        for (auto& e : a.errors) if (!accepted.count(e)) return true;
-        return false;
+        failed.clear();
+        for (auto& e : a.errors) if (!accepted.count(e)) failed.push_back(e.offset);
+        return !a.fn || !failed.empty();
     }
 
     void run() {
@@ -1726,13 +2290,14 @@ struct Solver {
             if (!open) break;
             out.rounds++;
             svc.mute(true);
-            Collector k(svc, p, r.rules, mean.size());
+            Collector k(svc, p, r.rules, mean.size(), r.text);
             k.own_signature_open = r.own_signature_open;
             k.run(r.seed ? &rng : nullptr);
             if (!k.type_goals.empty()) k.functions(k.type_goals, r.seed, true);
             svc.mute(false);
             ask_receivers(k, p);
             svc.mute(true);
+            if (k.strict()) svc.mute(false);         // it may try a pointer to const
             auto ps = propose(k);
             out.questions += k.questions;
             svc.mute(false);
@@ -1744,8 +2309,10 @@ struct Solver {
                 return m;
             };
             auto next = with(ps);
+            const ProbeForm before = form;
             Probe q = parse(next);
             if (worse(q)) {
+                if (k.strict()) form = before;
                 std::sort(ps.begin(), ps.end(), [](auto& a, auto& b) { return a.hole < b.hole; });
                 std::vector<Proposal> good;
                 accept(ps, good, with);
@@ -1755,10 +2322,12 @@ struct Solver {
                 if (ps.empty()) { p = q; continue; }
             }
             mean = next;
-            for (auto& x : ps) out.holes[x.hole] = {State::solved, x.type, x.value, x.preferred, x.from, {}, {}};
+            for (auto& x : ps) out.holes[x.hole] = {State::solved, x.type, x.value, x.preferred, x.from, {}, {}, {}, x.from == "named"};
             p = q;
             if (round == 59) out.limit = true;
         }
+        for (auto& x : refusals) out.reports.push_back(x);
+        for (auto& e : p.errors) if (e.id >= marker_id && e.id < 2 * marker_id) out.reports.push_back({e.offset, -1, e.text});
         for (int h : none) if (out.holes[h].state == State::open) out.holes[h].state = State::any_type;
     }
 
@@ -1769,7 +2338,10 @@ struct Solver {
         auto holds = [&](size_t n, const std::vector<Proposal>& more) {
             std::vector<Proposal> all(good.begin(), good.begin() + n);
             all.insert(all.end(), more.begin(), more.end());
-            return !worse(parse(with(all)));
+            const ProbeForm before = form;
+            const bool bad = worse(parse(with(all)));
+            if (r.text.reading == Text::strict) form = before;
+            return !bad;
         };
         if (holds(good.size(), some)) { good.insert(good.end(), some.begin(), some.end()); return; }
         if (some.size() > 1) {
@@ -1789,12 +2361,20 @@ struct Solver {
         good.erase(good.begin() + (fails - 1));
     }
 
+    std::vector<Report> refusals;
     void refuse(const Proposal& x) {
         refused.insert(x.hole);
-        out.holes[x.hole] = {State::conflict, {}, "", false, x.from, {}, {x.type}};
+        for (unsigned at : failed) refusals.push_back({at, x.hole, "refused"});
+        out.holes[x.hole] = {State::conflict, {}, "", false, x.from, {}, {x.type}, "refused"};
     }
 };
 
+}
+
+Probe open_probe(Service& s, const Request& r) {
+    Solver v(s, r);
+    if (!Solver::has_lambda(r.body)) v.form = ProbeForm::plain;
+    return v.plain_parse(v.mean);
 }
 
 Outcome solve(Service& s, const Request& r) {

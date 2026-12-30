@@ -10,7 +10,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 file(GLOB CLANG_RESOURCES "${LLVM_ROOT}/lib/clang/*")
 
-add_executable(resolve src/main.cpp src/engine.cpp src/erase.cpp src/solver.cpp src/typefn.cpp)
+add_executable(resolve src/main.cpp src/engine.cpp src/erase.cpp src/marks.cpp src/solver.cpp src/typefn.cpp)
 target_include_directories(resolve SYSTEM PRIVATE "${LLVM_ROOT}/include")
 target_compile_definitions(resolve PRIVATE RES="${CLANG_RESOURCES}")
 target_compile_options(resolve PRIVATE -fno-rtti)
@@ -24,5 +24,12 @@ foreach(name examples typefn rules)
     add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:resolve> -DSHUFFLES=200 -DFILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.cpp
              -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/${name}.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run.cmake)
 endforeach()
+# Strict text (STRICT.md): the examples with every variant, the leak test, and text that two types fit
+add_test(NAME strict COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:resolve> -DSHUFFLES=50 -DRULES=repaired,trusting,bare,target,source,linked,forgotten,nocheck
+         -DFILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/strict.cpp -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/strict.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run.cmake)
+add_test(NAME same_text COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:resolve> -DFILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/same_text.cpp
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/same_text.cmake)
+add_test(NAME two_types COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:resolve> -DFILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/two_types.cpp
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/two_types.cmake)
 add_test(NAME own_signature COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:resolve> -DFILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/own_signature.cpp
          -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/same_answers.cmake)

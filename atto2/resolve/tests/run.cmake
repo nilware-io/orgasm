@@ -1,5 +1,8 @@
-# cmake -DTOOL=.. -DFILE=.. -DEXPECTED=.. [-DUPDATE=1] -P run.cmake
-execute_process(COMMAND ${TOOL} marked --rules design,tuned --shuffles ${SHUFFLES} ${FILE} -- -std=c++20 ${FILE}
+# cmake -DTOOL=.. -DFILE=.. -DEXPECTED=.. [-DRULES=..] [-DUPDATE=1] -P run.cmake
+if(NOT RULES)
+    set(RULES design,tuned)
+endif()
+execute_process(COMMAND ${TOOL} marked --rules ${RULES} --shuffles ${SHUFFLES} ${FILE} -- -std=c++20 ${FILE}
                 OUTPUT_VARIABLE got RESULT_VARIABLE code)
 if(NOT code EQUAL 0)
     message(FATAL_ERROR "exit ${code}")
