@@ -1,0 +1,17 @@
+atto 2
+unit order.cpp
+
+include <cstdio>
+var int pos = 0
+var const int data[] = {10, 3}
+fn int next()
+  return data[pos++]
+fn int sub(int a, int b)
+  return a - b
+fn int main()
+  do std::printf("wire, spliced: %d\n", sub(next(), next()))
+  note< // wire $a next() / wire $b next() / do sub($a, $b)
+  do pos = 0
+  let auto a = next()
+  let auto b = next()
+  do std::printf("lines in order: %d\n", sub(a, b))

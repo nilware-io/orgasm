@@ -1,0 +1,56 @@
+atto 2
+unit branches.cpp
+
+pp #if 0
+off int a'b; // not C++ at all
+pp #elif 0
+off #  if 1
+|=int nested;
+|=#  else
+|=int other;
+|=#  endif
+pp #elif defined(NEVER)
+note< /* why
+|=not */
+off "unterminated
+pp #else
+note< // the active one
+var int active
+pp #endif
+pp #ifdef NEVER
+pp #elif 1
+var int second
+pp #elifdef NEVER
+off int third;
+pp #else
+
+off int fourth;
+
+pp #endif
+note /* a comment
+|=   before */
+pp #ifdef NEVER
+off int hidden;
+|=/* and
+|=   here */
+pp #endif
+decl int g(int)
+fn void f(int x)
+  pp #if 1
+  if (x)
+    pp #else
+    off while (x) {
+    pp #endif
+    do g(1)
+  if~ (x)
+    pp #ifdef NEVER
+    off g(2);
+    pp #else
+    do g(3)
+  pp #endif
+  if (x)
+    do g(4)
+  pp #ifdef NEVER
+  off else { g(5); }
+  pp #endif
+pp %:define DIGRAPH 1

@@ -1,0 +1,28 @@
+atto 2
+unit 22_spelling.cpp
+
+include <cstdint>
+include <vector>
+var int hex = 0xFF
+var int bin = 0b1010
+var int sep = 1'000'000
+var float fl = 1.50f
+var char ch = '\x41'
+var const char* raw = R"(a\b)"
+var const char* cat = "ab" "cd"
+var std::uint32_t u = 1u
+var std::vector<int> v{1, 2}
+var auto au = 3
+var decltype(au) da = 1
+var int const ec = 1
+var unsigned int ui = 1
+var int (paren) = ((2))
+fn auto tr() -> int
+  return 1
+use typedef int I1
+use using I2 = int
+var int sz = sizeof(int) + sizeof hex
+var bool al = true and false
+decl void two(int, int unused)
+var int m1 = 1, m2 = 2
+var int cst = (int)2.5 + int(2.5) + static_cast<int>(2.5)

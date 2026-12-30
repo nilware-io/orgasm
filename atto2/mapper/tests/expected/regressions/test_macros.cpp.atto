@@ -1,0 +1,35 @@
+atto 2
+unit test_macros.cpp
+
+type struct message
+  fn template <class T> message& operator<<(const T&)
+    return *this
+type struct done
+  fn void operator=(const message&) const
+type struct test
+  decl virtual void body() = 0
+pp #define TEST(suite, name)
+| static_assert(sizeof(#name) > 1, "");
+| class suite##_##name : public test { void body() override; static int info_; };
+| int suite##_##name::info_ = 0;
+| void suite##_##name::body()
+pp #define EXPECT(x) switch (0) case 0: default: if (x) ; else done() = message()
+pp #define SECTION(name) if (int s_ = 1)
+pp #define EACH(d, c) if (bool once = true) for (auto& r_ = c; once; once = false) for (d : r_)
+pp #define NAME(n) n
+mac+ TEST(math, adds)
+  mac EXPECT(1 + 1 == 2);
+  raw EXPECT(1 + 1 == 2) << "sum" << 2;
+  if~ (1)
+    mac EXPECT(true);
+  mac+ SECTION("one")
+    mac EXPECT(true);
+  mac~ SECTION("two")
+    mac EXPECT(true);
+  let int v[3] = {}
+  mac+ EACH(int& i, v)
+    do i = 1
+  mac~ EACH(int& i, v)
+    do i = 2
+fn void NAME(plain)(int)
+  nop

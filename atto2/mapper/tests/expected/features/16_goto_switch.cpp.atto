@@ -1,0 +1,29 @@
+atto 2
+unit 16_goto_switch.cpp
+
+fn int f(int n)
+  let int r = 0
+  label again
+  switch (int k = n; k)
+    case 0
+    do r += 1
+    case 1
+    case 2
+    do r += 2
+    attr [[fallthrough]]
+    nop
+    case 3 ... 5
+    do r += 3
+    break
+    default
+    block
+      if (n > 9)
+        do n--
+        goto again
+  repeat while (r > 8)
+    do r--
+    if~ (r == 7)
+      continue
+  for (;;)
+    break
+  return r

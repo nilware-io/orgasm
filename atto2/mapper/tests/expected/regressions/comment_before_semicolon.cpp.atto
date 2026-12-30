@@ -1,0 +1,139 @@
+atto 2
+unit comment_before_semicolon.cpp
+
+note // A comment before the ';' of a statement under a head without braces.
+decl void g(int)
+fn void one(int a)
+  if~ (a)
+    do a++
+  note< /*C*/
+  if~ (a)
+    do a++
+  note< // C
+  if~ (a)
+    do a++
+  note /*C*/
+  if~ (a)
+    return
+  note< /*C*/
+  for~ (; a < 3;)
+    do a++
+  note< /*C*/
+  while~ (a)
+    do a--
+  note< /*C*/
+  note< // D
+  switch~ (a)
+    case 1
+    do a++
+  note< /*C*/
+  switch (a)
+    case 1
+    do a++
+    note< /*C*/
+  if (a)
+  else~
+    do a++
+  note< /*C*/
+  if (a)
+  elif~ (a > 1)
+    do a++
+  note< /*C*/
+
+  if~ (a)
+    for~ (;;)
+      if~ (a)
+        do a++
+  note< /*C*/
+  note< /*D*/
+
+  do g(a)
+fn void with_else(int a)
+  if~ (a)
+    do a++
+    note< /*C*/
+  else~
+    do a--
+  if~ (a)
+    do a++
+    note< // C
+  else~
+    do a--
+  if~ (a)
+    do a++
+  else~
+    note /*C*/
+    do a--
+  if~ (a)
+    do a++
+  elif~ (a > 1)
+    note /*C*/
+    note< /*D*/
+    note< /*E*/
+    note< /*F*/
+    do a--
+  else
+    note /*G*/
+    note< /*H*/
+    do g(a)
+  if~ (a)
+    do a++
+    note< // C
+  else~
+    note< // D
+    do a--
+  if~ (a)
+    if~ (a > 1)
+      do a++
+      note< /*C*/
+    else~
+      do a--
+    note< /*D*/
+  else~
+    do g(a)
+  note< /*E*/
+  if~ (a)
+    repeat~ while (a < 9)
+      do a++
+      note< /*C*/
+    note< /*D*/
+  else~
+    repeat~ while (a)
+      if~ (a)
+        do a--
+      note< /*E*/
+  note< /*F*/
+fn void declarations(int a)
+  if~ (a)
+    let int b = 1
+  note< /*C*/
+  if~ (a)
+    type struct S
+      var int x
+      note< /*C*/
+    tail s
+  note< /*D*/
+  if~ (a)
+    let auto f = [&] {...}
+      lam
+        do a++
+        do a++
+  note< /*C*/
+  if~ (a)
+    label lab
+    do a++
+  note< /*C*/
+  if~ (a)
+    try
+      do g(a)
+    catch (...)
+  note< /*C*/
+pp #define EACH(i, n) for (int i = 0; i < n; i++)
+fn void macros(int a)
+  mac~ EACH(i, a)
+    do g(i)
+  note< /*C*/
+  mac~ EACH(i, a)
+    if~ (i)
+      do g(i)
+  note< /*C*/

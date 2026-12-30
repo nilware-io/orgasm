@@ -1,0 +1,23 @@
+atto 2
+unit 11_adl.cpp
+
+ns namespace lib
+  type struct T
+    var int v
+  fn int area(T t)
+    return t.v
+  ns inline namespace v2
+    fn int deep(T)
+      return 2
+fn int f(lib::T t)
+  return area(t) + lib::deep(t)
+fn int g(lib::T t)
+  use using lib::area
+  return area(t)
+fn template <class X> int h(X x)
+  return area(x)
+var int k = h(lib::T{1})
+use namespace al = lib
+fn int m(al::T t)
+  use using namespace al
+  return al::area(t)

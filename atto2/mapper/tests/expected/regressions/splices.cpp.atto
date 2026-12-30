@@ -1,0 +1,17 @@
+atto 2
+unit splices.cpp
+
+var int long_name
+note< // a comment \
+|=   that goes on
+var const char* s = "one two"
+pp #define JOINED(a) a
+| + 1 /* c
+|= d */ + 2
+var int x = JOINED(1)
+var int y =
+| 3
+pp #define EMPTY_LINE
+
+var int z = 0xFF -
+| x

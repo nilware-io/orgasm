@@ -1,0 +1,96 @@
+design feed local a: solved Vec2 [as written]
+design feed targ Vec2: solved Vec2 [as written]
+design feed targ float: solved float [as written]
+design feed value_targ 4: solved 4 [as written]
+tuned feed local a: solved Vec2 [as written]
+tuned feed targ Vec2: solved Vec2 [as written]
+tuned feed targ float: solved float [as written]
+tuned feed value_targ 4: solved 4 [as written]
+design widened targ float: solved float [as written]
+design widened value_targ 3: solved 3 [as written]
+tuned widened targ float: solved float [as written]
+tuned widened value_targ 3: solved 3 [as written]
+design mix local sum: solved float [as written]
+design mix literal 0.0f: solved float [as written]
+design mix pin v: solved voice [as written]
+design mix local out: solved float [as written]
+tuned mix local sum: solved float [as written]
+tuned mix literal 0.0f: solved float [as written]
+tuned mix pin v: solved voice [as written]
+tuned mix local out: solved float [as written]
+design sum_float local sum: solved float [as written]
+design sum_float literal 0.0f: solved float [as written]
+tuned sum_float local sum: solved float [as written]
+tuned sum_float literal 0.0f: solved float [as written]
+design sum_short local sum: solved int [as written]
+design sum_short literal 0: solved int [as written]
+tuned sum_short local sum: solved int [as written]
+tuned sum_short literal 0: solved int [as written]
+design sum_one local sum: solved int [as written]
+design sum_one literal 0: solved int [as written]
+tuned sum_one local sum: solved int [as written]
+tuned sum_one literal 0: solved int [as written]
+design sum_half local sum: solved double [as written]
+design sum_half literal 0.0: solved double [as written]
+tuned sum_half local sum: solved double [as written]
+tuned sum_half literal 0.0: solved double [as written]
+design sum_unused literal 0: solved int [as written]
+tuned sum_unused literal 0: solved int [as written]
+design sum_mixed local sum: solved float [as written]
+design sum_mixed literal 0.0f: solved float [as written]
+tuned sum_mixed local sum: solved float [as written]
+tuned sum_mixed literal 0.0f: solved float [as written]
+design sum_taken local sum: solved float [as written]
+design sum_taken literal 0.0f: solved float [as written]
+tuned sum_taken local sum: solved float [as written]
+tuned sum_taken literal 0.0f: solved float [as written]
+design open_float_double local sum: several | double | float
+design open_float_double literal 0.0f: open
+tuned open_float_double local sum: several | double | float
+tuned open_float_double literal 0.0f: several | double | float
+design open_int_unsigned local sum: several | int | unsigned int
+design open_int_unsigned literal 0: open
+tuned open_int_unsigned local sum: several | int | unsigned int
+tuned open_int_unsigned literal 0: open
+design open_int_float local sum: several | float | int
+design open_int_float literal 0: open
+tuned open_int_float local sum: several | float | int
+tuned open_int_float literal 0: open
+design pins pin a: solved Vec2 [as written]
+design pins pin b: solved Vec2 [as written]
+design pins pin x: solved int [as written]
+design pins pin x: solved int [as written]
+design pins pin a: open
+design pins pin b: open
+design pins pin p: solved Vec2 [as written]
+design pins pin p: solved Vec2 [as written]
+tuned pins pin a: solved Vec2 [as written]
+tuned pins pin b: solved Vec2 [as written]
+tuned pins pin x: solved int [as written]
+tuned pins pin x: solved int [as written]
+tuned pins pin a: open
+tuned pins pin b: open
+tuned pins pin p: solved Vec2 [as written]
+tuned pins pin p: solved Vec2 [as written]
+design stored_adaptor pin x: any_type
+tuned stored_adaptor pin x: any_type
+design shapes type_targ float: solved float [as written]
+design shapes type_targ float: solved float [as written]
+design shapes targ Vec2: solved Vec2 [as written]
+tuned shapes type_targ float: solved float [as written]
+tuned shapes type_targ float: solved float [as written]
+tuned shapes targ Vec2: solved Vec2 [as written]
+design rack::tick local sum: solved float [as written]
+design rack::tick literal 0.0f: solved float [as written]
+design rack::tick local x: solved voice [as written]
+tuned rack::tick local sum: solved float [as written]
+tuned rack::tick literal 0.0f: solved float [as written]
+tuned rack::tick local x: solved voice [as written]
+design from_c local s: solved float [as written]
+tuned from_c local s: solved float [as written]
+design dependent_get local e: solved any [as written]
+tuned dependent_get local e: solved any [as written]
+design param_open param a: several | Vec2 | double | float
+design param_open param b: open
+tuned param_open param a: several | Vec2 | double | float
+tuned param_open param b: open

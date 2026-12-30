@@ -1,0 +1,25 @@
+atto 2
+unit 13_inheritance.cpp
+
+type struct Base
+  var int b = 1
+  decl virtual ~Base() = default
+  decl virtual int f() const = 0
+type struct L : virtual Base
+  fn int f() const override
+    return 1
+type struct R : public virtual Base
+type struct D final : L, protected R
+  use using Base::b
+  fn D() : Base(), L(), R()
+  fn int f() const final
+    return L::f()
+type struct Del : Base
+  use using Base::Base
+  fn explicit Del(int v) : Del()
+    do b = v
+  fn Del()
+  fn int f() const override
+    return b
+fn int g(Base* p)
+  return dynamic_cast<D*>(p) ? static_cast<const Base*>(p)->f() : 0

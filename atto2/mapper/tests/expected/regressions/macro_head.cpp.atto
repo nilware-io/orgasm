@@ -1,0 +1,17 @@
+atto 2
+unit macro_head.cpp
+
+include <cstdio>
+type struct reg
+  fn reg(void (*)())
+pp #define TEST(n) static void n(); static reg r_##n{n}; static void n()
+pp #define FOREACH(d, c) for (d : c)
+mac+ TEST(adds)
+  let int a = 1
+  if~ (a + 1 != 2)
+    do std::puts("bad")
+fn int s(int (&v)[3])
+  let int t = 0
+  mac+ FOREACH(int x, v)
+    do t += x
+  return t

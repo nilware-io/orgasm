@@ -1,0 +1,11 @@
+atto 2
+unit shadow.cpp
+
+include <cstdio>
+fn int main()
+  let int x = 1
+  note< // let int x = 1 ; wire $w x * 2 ; block ; let int x = 5 ; do print($w)
+  block
+    let int x = 5
+    do std::printf("spliced %d, at the wire %d\n", x * 2, 1 * 2)
+    do (void)x

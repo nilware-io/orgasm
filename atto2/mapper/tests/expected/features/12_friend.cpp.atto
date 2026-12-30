@@ -1,0 +1,23 @@
+atto 2
+unit 12_friend.cpp
+
+decl class B
+decl template <class T> class Tm
+type class A
+  var int secret = 3
+  decl friend class B
+  fn friend int peek(const A& a)
+    return a.secret
+  decl friend int peek2(const A&)
+  decl template <class T> friend class Tm
+  access public
+  decl A() = default
+  decl A(const A&) = delete
+  access protected
+  var int prot = 1
+fn int peek2(const A& a)
+  return a.secret
+type class B
+  access public
+  fn int get(A& a)
+    return a.secret

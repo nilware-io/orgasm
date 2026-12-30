@@ -1,0 +1,17 @@
+atto 2
+unit call_in_condition.cpp
+
+pp #define VERSION(a, b) ((a) * 100 + (b))
+pp #define EMPTY(x)
+pp #if VERSION(1, 2) > 3
+
+mac EMPTY(1)
+
+pp #if VERSION(1, 2) > 4 && VERSION(1, 2) > 5
+var int a
+pp #endif
+pp #endif
+pp #if VERSION(1, 2) > 3
+fn [[nodiscard]] int f()
+  return 1
+pp #endif

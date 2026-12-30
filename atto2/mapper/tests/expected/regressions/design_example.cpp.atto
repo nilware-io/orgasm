@@ -1,0 +1,159 @@
+atto 2
+unit design_example.cpp
+
+include <cassert>
+include <cmath>
+include <coroutine>
+include <cstdint>
+include <cstdio>
+include <functional>
+include <memory>
+include <mutex>
+include <numbers>
+include <optional>
+include <stdexcept>
+include <string_view>
+include <tuple>
+include <type_traits>
+include <vector>
+note // ---- example 1
+type struct tick
+  var float s
+  var bool done
+type struct voice
+  var std::function<tick(voice&)> gen
+  var float phase = 0, step = 0, amp = 1
+var std::vector<voice> voices
+var std::mutex voices_mutex
+var float delay_line[48000]
+var int head = 0
+fn float mix()
+  let std::lock_guard lock{voices_mutex}
+  let int sum = 0
+  do std::erase_if(voices, [&sum](voice& v) {...})
+    lam
+      let tick r = v.gen(v)
+      do sum += r.s
+      return r.done
+  let float out = sum + delay_line[head] * 0.7f
+  do delay_line[head] = out
+  return out
+note // ---- example 2
+type struct Vec2
+  var float x, y
+decl Vec2 blend(Vec2, int)
+decl float blend(float, int)
+decl double blend(double, int)
+fn template <class T> T load(const char*)
+  return {1, 2}
+type template <class T, int N> struct ring
+  var T data[N]
+decl template <class T, int N> ring<T, N + 1> grow(ring<T, N>)
+fn void feed(std::vector<Vec2>& out, ring<float, 5>& big)
+  let Vec2 a = load<Vec2>("pos")
+  do out.push_back(blend(a, 3))
+  do big = grow<float, 4>({})
+note // ---- example 3
+type template <class T> struct seq
+  type struct promise_type
+    var T v
+    fn seq get_return_object()
+      return {}
+    fn std::suspend_always initial_suspend()
+      return {}
+    fn std::suspend_always final_suspend() noexcept
+      return {}
+    fn std::suspend_always yield_value(T x)
+      do v = x
+      return {}
+    fn void return_void()
+    fn void unhandled_exception()
+type struct dev
+  decl int read()
+fn seq<float> glide(float from, float to, int n)
+  for~ (int i = 0; i < n; ++i)
+    do co_yield std::lerp(from, to, float(i) / n)
+fn int retry(dev& d)
+  let int left = 3
+  label again
+  try
+    return d.read()
+  catch (const std::runtime_error&)
+    if~ (left-- > 0)
+      goto again
+    do throw
+note // ---- example 4
+decl template <class T> concept Scalar = requires(T a) { a * a; }
+type template <Scalar T> class smoother final
+  access public
+  fn explicit smoother(T k) noexcept : k(k)
+  decl smoother(smoother&&) = default
+  fn T operator()(T x) &
+    return y += (x - y) * k
+  access private
+  var T k
+  var T y{}
+decl template <class T> smoother(T) -> smoother<T>
+note // ---- example 5: strip, soa, save
+type template <class T> struct strip_
+  use using type = T
+type template <class U> struct strip_<U*>
+  use using type = typename strip_<U>::type
+type template <class U, class D> struct strip_<std::unique_ptr<U, D>>
+  use using type = typename strip_<U>::type
+use template <class T> using strip = typename strip_<T>::type
+decl static_assert(std::is_same_v<strip<std::unique_ptr<int*>>, int>)
+type struct particle
+  var float x, y
+  var std::uint8_t kind
+  var unsigned alive : 1
+type struct particle_soa
+  var std::vector<float> x
+  var std::vector<float> y
+  var std::vector<std::uint8_t> kind
+  var std::vector<unsigned> alive
+  fn void push_back(const particle& v)
+    do x.push_back(v.x)
+    do y.push_back(v.y)
+    do kind.push_back(v.kind)
+    do alive.push_back(v.alive)
+ns namespace atto
+  decl template <class T> struct members
+type template <> struct atto::members<particle>
+  fn template <class F> static constexpr void each(auto& o, F f)
+    do f("x", o.x)
+    do f("y", o.y)
+    do f("kind", o.kind)
+    do f("alive", o.alive)
+fn template <class T, class Out> void save(const T& v, Out& out)
+  do atto::members<T>::each(v, [&](std::string_view name, const auto& value) { out.field(name, value); })
+type struct Out
+  var int n = 0
+  fn void field(std::string_view s, double d)
+    do ++n
+    do std::printf("%.*s=%g ", int(s.size()), s.data(), d)
+note // ---- example 6
+fn float ridge(float x, float sharp)
+  return std::pow(std::max(0.0f, 1.0f - std::abs(x)), sharp)
+
+fn Vec2 blend(Vec2 v, int k)
+  return {v.x * k, v.y * k}
+fn template <class T, int N> ring<T, N + 1> grow(ring<T, N>)
+  return {}
+fn int dev::read()
+  return 1
+fn int main()
+  do voices.push_back({[](voice& v) {...}})
+    lam
+      do v.amp *= 0.5f
+      return tick{v.amp, v.amp < 0.3f}
+  let float a = mix(), b = mix()
+  do std::printf("%.3f %.3f left %zu\n", a, b, voices.size())
+  let particle_soa s
+  do s.push_back({1, 2, 3, 1})
+  let Out o
+  do save(particle{1, 2, 3, 1}, o)
+  do std::printf("| %d fields, soa %zu\n", o.n, s.kind.size())
+  let smoother f{0.5f}
+  do std::printf("%.3f ridge %.3f\n", f(1.f), ridge(0.5f, 2.f))
+  mac assert(o.n == 4);
