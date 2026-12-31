@@ -11,24 +11,31 @@ export const typeText = (t: TypeText): string => t.of ? `${t.name}<${typeText(t.
 
 const params = (all: Param[]): string => all.map(p => `${p.type ? typeText(p.type) + ' ' : ''}${p.name}`).join(', ');
 
-export function exprText(e: Expr): string {
-  const s = exprText;
+/** An expression as pieces of text and the expressions between them. */
+function pieces(e: Expr): (string | Expr)[] {
   switch (e.k) {
-    case 'number': return e.text;
-    case 'bool': return String(e.value);
-    case 'name': return e.name;
-    case 'pin': return `$${e.n}`;
-    case 'paren': return `(${s(e.a)})`;
-    case 'neg': return `-${s(e.a)}`;
-    case 'not': return `!${s(e.a)}`;
-    case 'some': return `some(${s(e.a)})`;
-    case 'none': return 'none';
-    case 'binary': return `${s(e.a)} ${e.op} ${s(e.b)}`;
-    case 'choice': return `${s(e.c)} ? ${s(e.a)} : ${s(e.b)}`;
-    case 'call': return `${s(e.f)}(${e.args.map(s).join(', ')})`;
-    case 'to': return `to<${typeText(e.type)}>(${s(e.a)})`;
-    case 'lambda': return `\${ ${e.params ? params(e.params) + ' -> ' : ''}${s(e.body)} }`;
+    case 'number': return [e.text];
+    case 'bool': return [String(e.value)];
+    case 'name': return [e.name];
+    case 'pin': return [`$${e.n}`];
+    case 'paren': return ['(', e.a, ')'];
+    case 'neg': return ['-', e.a];
+    case 'not': return ['!', e.a];
+    case 'some': return ['some(', e.a, ')'];
+    case 'none': return ['none'];
+    case 'binary': return [e.a, ` ${e.op} `, e.b];
+    case 'choice': return [e.c, ' ? ', e.a, ' : ', e.b];
+    case 'call': return [e.f, '(', ...e.args.flatMap((a, i) => i ? [', ', a] : [a]), ')'];
+    case 'to': return [`to<${typeText(e.type)}>(`, e.a, ')'];
+    case 'lambda': return [`\${ ${e.params ? params(e.params) + ' -> ' : ''}`, e.body, ' }'];
   }
+}
+/** `seen` gets each expression with its place in the text, the inner ones first. The text begins at `at`. */
+export function exprText(e: Expr, seen?: (e: Expr, from: number, to: number) => void, at = 0): string {
+  let out = '';
+  for (const p of pieces(e)) out += typeof p === 'string' ? p : exprText(p, seen, at + out.length);
+  seen?.(e, at, at + out.length);
+  return out;
 }
 
 const mark = (tag?: string) => tag ? `@${tag}` : '';
@@ -44,6 +51,7 @@ function block(body: Stmt[], depth: number): string {
       case 'return': return `${pad}return${t}${s.e ? ' ' + exprText(s.e) : ''}\n`;
       case 'break': case 'continue': return `${pad}${s.k}${t}\n`;
       case 'note': return `${pad}note${t}${s.text ? ' ' + s.text : ''}\n`;
+      case 'bad': return `${s.text ? `${pad}${s.text}\n` : ''}${block(s.body, depth + 1)}`;
       case 'while': return `${pad}while${t} ${exprText(s.e)}\n${block(s.body, depth + 1)}`;
       case 'for': return `${pad}for${t} ${s.name} in ${exprText(s.a)} .. ${exprText(s.b)}\n${block(s.body, depth + 1)}`;
       case 'if': return s.arms.map((a, i) =>

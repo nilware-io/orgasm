@@ -38,14 +38,14 @@ const GCC_WARN = [...WARN, '-Warith-conversion', '-Wno-duplicated-branches', '-W
 export const WEAK: Record<string, () => Forms> = {
   order: () => Object.assign(new Forms(), { name: () => false }),
   wrap: () => Object.assign(new Forms(), {
-    whole: (op: string, a: string, b: string, place: string, t: string) => op === '/' || op === '%' ? new Forms().whole(op, a, b, place, t) : `(${a} ${op} ${b})`,
+    whole: (op: string, a: string, b: string, place: string, t: string) => op === 'div' || op === '%' ? new Forms().whole(op, a, b, place, t) : `(${a} ${op} ${b})`,
   }),
   narrow: () => Object.assign(new Forms(), {
     whole: (op: string, a: string, b: string, place: string, t: string) =>
-      op === '/' || op === '%' ? new Forms().whole(op, a, b, place, t) : t.endsWith('8') || t.endsWith('16') ? `(${a} ${op} ${b})` : new Forms().whole(op, a, b, place, t),
+      op === 'div' || op === '%' ? new Forms().whole(op, a, b, place, t) : t.endsWith('8') || t.endsWith('16') ? `(${a} ${op} ${b})` : new Forms().whole(op, a, b, place, t),
   }),
   divide: () => Object.assign(new Forms(), {
-    whole: (op: string, a: string, b: string, place: string, t: string) => op === '/' || op === '%' ? `static_cast<${scalar(t)}>(${a} ${op} ${b})` : new Forms().whole(op, a, b, place, t),
+    whole: (op: string, a: string, b: string, place: string, t: string) => op === 'div' || op === '%' ? `static_cast<${scalar(t)}>(${a} ${op === '%' ? op : '/'} ${b})` : new Forms().whole(op, a, b, place, t),
   }),
   toint: () => Object.assign(new Forms(), { convert: (a: string, _from: string, to: string) => `static_cast<${scalar(to)}>(${a})` }),
   negate: () => Object.assign(new Forms(), { negate: (a: string, t: string) => isWhole(t) ? `(-${a})` : new Forms().negate(a, t) }),

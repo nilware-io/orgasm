@@ -1,0 +1,49 @@
+atto core 1
+unit divide
+
+fn all(a, b)
+  note the edges of each whole type go through here
+  do print(a div b)
+  do print(a % b)
+  do print(a div b * b + a % b == a)
+  var c = a
+  c div= b
+  do print(c)
+  c = a
+  c %= b
+  do print(c)
+
+fn ratio(a, b)
+  do print(a / b)
+  var c = a
+  c /= b
+  do print(c == a / b)
+
+fn say(x)
+  do print(x)
+  return x
+
+fn main()
+  do all(to<s8>(-128), -1)
+  do all(to<s16>(-32768), -1)
+  do all(to<s32>(-2147483648), -1)
+  do all(to<s64>(-9223372036854775808), -1)
+  do all(to<s8>(-7), 2)
+  do all(to<s64>(-7), 2)
+  do all(to<s16>(7), -2)
+  do all(to<u8>(255), 2)
+  do all(to<u16>(65535), 10)
+  do all(to<u32>(4294967295), 7)
+  do all(to<u64>(18446744073709551615), 10)
+  do all(7, 2)
+  do ratio(7, 2)
+  do ratio(to<f64>(1), 3)
+  do ratio(-1, 0)
+  let bits = 7
+  do print(bits / 2)
+  do print(bits div 2)
+  do print(-7 div 2 - 7 div 2 * 2)
+  let float zero = 0
+  do print(say(1) / zero + say(2))
+  let int none_left = 0
+  do print(say(3) div none_left + say(4))

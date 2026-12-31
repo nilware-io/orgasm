@@ -66,7 +66,7 @@ fn main()
   do print(average(10.0, count))
   do print(average(10, count))
 `;
-  assert.deepEqual(output(text), ['2.5', '2']);
+  assert.deepEqual(output(text), ['2.5', '2.5']);
   assert.deepEqual(needs(text, 'average'), ['T / T', 'to<T>(T1)']);
 });
 
@@ -358,10 +358,10 @@ test('what it computes', () => {
   let int seven = -7
   let float big = 1e20
   let float nan = to<float>(0) / to<float>(0)
-  do print(low / one)
+  do print(low div one)
   do print(low % one)
   do print(-low)
-  do print(seven / 2)
+  do print(seven div 2)
   do print(seven % 2)
   do print(to<u8>(seven))
   do print(to<int>(big))
@@ -373,7 +373,7 @@ test('what it computes', () => {
   do print(to<int>(2.75 * to<float>(1)))
   do print(1 / to<f64>(3))
   do print(1 / to<f32>(3))
-  do print(seven / 0)
+  do print(seven div 0)
 `), ['-128', '0', '-128', '-3', '-1', '249', '2147483647', '0', '0', 'false', 'nan', '-0', '2',
     '0.3333333333333333', '0.33333334', 'stopped: division by zero at demo:25']);
 });
@@ -478,10 +478,12 @@ test('needs name every call, and what calls give together', () => {
 test('long functions, long sums and deep use of lambdas stay far from the limits', () => {
   const lines = Array.from({ length: 3000 }, (_, i) => `  let a${i + 1} = a${i} * 31 + ${i}\n`).join('');
   assert.deepEqual(errors(`fn main()\n  let int a0 = 1\n${lines}  do print(a3000)\n`), []);
-  assert.deepEqual(output(`fn main()\n  let int a = 1\n  do print(a${' + a'.repeat(1000)})\n`), ['1001']);
+  assert.deepEqual(output(`fn main()\n  let int a = 1\n  do print(a${' + a'.repeat(248)})\n`), ['249']);
   const again = Array.from({ length: 30 }, (_, i) => `  let g${i + 1} = \${ g${i}(g${i}($0)) }\n`).join('');
   assert.deepEqual(errors(`fn main()\n  let int k = 1\n  let g0 = \${ $0 + 1 }\n${again}  let x = g30(k)\n`), []);
-  assert.deepEqual(errors(`fn main()\n  let int a = 1\n  do print(a${' + a'.repeat(1001)})\n`).map(e => e.split(' ')[0]), ['limit']);
+  assert.deepEqual(errors(`fn main()\n  let int a = 1\n  do print(a${' + a'.repeat(249)})\n`).map(e => e.split(' ')[0]), ['limit']);
+  const deep = Array.from({ length: 40 }).reduce<string>(e => `(${e}${' + a'.repeat(200)})`, 'a');
+  assert.deepEqual(errors(`fn main()\n  let int a = 1\n  do print(${deep})\n`).map(e => e.split(' ')[0]), ['limit']);
   assert.deepEqual(errors(`fn main()\n  do print(${'('.repeat(60)}1${')'.repeat(60)})\n`).map(e => e.split(' ')[0]), ['limit']);
 });
 

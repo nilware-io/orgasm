@@ -4,7 +4,8 @@
  * Exact numbers
  * -------------
  * A number in the text is a fraction of two whole numbers and has no type yet. `point` says that a
- * part of it was written with a point or an exponent; such a number never becomes a whole type.
+ * part of it was written with a point or an exponent, or came from `/`; such a number never becomes a whole type.
+ * `divided` says that there was a `/`, for the text of an error.
  * Both halves are limited to 4096 bits.
  *
  * Rounding
@@ -22,7 +23,10 @@
  * language.md 3, 11.3, 11.5.
  */
 
-export interface Exact { n: bigint; d: bigint; point: boolean }
+export interface Exact { n: bigint; d: bigint; point: boolean; divided?: boolean }
+
+/** The operators that take two numbers of one type and give that type. */
+export const ARITH = ['+', '-', '*', '/', 'div', '%'];
 
 export const WHOLE = ['s8', 's16', 's32', 's64', 'u8', 'u16', 'u32', 'u64'];
 export const FRACTION = ['f32', 'f64'];
@@ -57,21 +61,36 @@ export function readNumber(text: string): Exact | 'large' {
 }
 
 export function compute(op: string, a: Exact, b: Exact): Exact | 'large' | 'zero' | 'whole' {
+  const x = operate(op, a, b);
+  return typeof x === 'string' || !(op === '/' || a.divided || b.divided) ? x : { ...x, divided: true };
+}
+
+function operate(op: string, a: Exact, b: Exact): Exact | 'large' | 'zero' | 'whole' {
   const point = a.point || b.point;
   switch (op) {
     case '+': return exact(a.n * b.d + b.n * a.d, a.d * b.d, point);
     case '-': return exact(a.n * b.d - b.n * a.d, a.d * b.d, point);
     case '*': return exact(a.n * b.n, a.d * b.d, point);
-    case '/': return b.n === 0n ? 'zero' : exact(a.n * b.d, a.d * b.n, point);
+    case '/': return b.n === 0n ? 'zero' : exact(a.n * b.d, a.d * b.n, true);
     default:
       if (a.d !== 1n || b.d !== 1n || point) return 'whole';
-      return b.n === 0n ? 'zero' : exact(a.n % b.n, 1n, false);
+      return b.n === 0n ? 'zero' : exact(op === '%' ? a.n % b.n : a.n / b.n, 1n, false);
   }
 }
 
 export function range(t: string): [bigint, bigint] {
   const b = BigInt(bits(t));
   return t[0] === 'u' ? [0n, (1n << b) - 1n] : [-(1n << (b - 1n)), (1n << (b - 1n)) - 1n];
+}
+
+/** Whether `to` can lose something of a value: a whole number that does not fit, or digits of a fraction. */
+export function loses(from: string, to: string): boolean {
+  if (from === to) return false;
+  if (isFraction(from)) return !(from === 'f32' && to === 'f64');
+  const [low, high] = range(from), most = -low > high ? -low : high;
+  if (isFraction(to)) return most >= 1n << (to === 'f32' ? 24n : 53n) && bits(from) > (to === 'f32' ? 24 : 53);
+  const [least, top] = range(to);
+  return low < least || high > top;
 }
 
 const length = (x: bigint) => x.toString(2).length;

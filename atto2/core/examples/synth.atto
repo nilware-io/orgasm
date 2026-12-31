@@ -1,0 +1,36 @@
+atto core 1
+unit examples/synth
+
+fn saw(phase)
+  note one round of the wave, from -1 up to 1
+  return 2 * phase - 1
+
+fn step(phase, freq, rate)
+  note where the wave stands one sample later; each round starts again at 0
+  let next = phase + freq / rate
+  return next < 1 ? next : next - 1
+
+fn T mix<T>(T a, T b, T amount)
+  return a + (b - a) * amount
+
+fn fade(i, length)
+  note loud at the first sample, silent after the last
+  return 1 - to<float>(i) / to<float>(length)
+
+fn soft(x)
+  note bends loud samples instead of cutting them
+  return x / (1 + (x < 0 ? -x : x))
+
+fn voice(shape, freq, int length)
+  let float rate = 8000
+  var phase = 0
+  var low = 0
+  for i in 0 .. length
+    low = mix(low, shape(phase), 0.25)
+    do print(soft(3 * low * fade(i, length)))
+    phase = step(phase, freq, rate)
+
+fn main()
+  let square = ${ $0 < 0.5 ? 1 : -1 }
+  do voice(saw, 440, 12)
+  do voice(square, 1000, 12)

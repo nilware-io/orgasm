@@ -14,3 +14,5 @@ fn main()
   let b = n * f
   let c = none
   let u8 d = 300
+  let e = n / 2
+  let g = f div 2

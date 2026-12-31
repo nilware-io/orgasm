@@ -8,7 +8,7 @@
  *
  * language.md 11.2 and 11.3.
  */
-import { compute, readNumber, type Exact } from './number.ts';
+import { ARITH, compute, readNumber, type Exact } from './number.ts';
 import { exprText } from './print.ts';
 import { ALIAS, SCALAR, type Expr, type Fault, type Fn, type Lambda, type Local, type Param, type Place, type Stmt, type TypeText, type Unit } from './syntax.ts';
 
@@ -44,7 +44,7 @@ class Names {
   type(t: TypeText): void {
     if (t.of) return this.type(t.of);
     if (SCALAR.includes(t.name) || t.name in ALIAS || t.name === 'void') return;
-    if (!this.fn.types.includes(t.name)) this.fault('name', `there is no type ${t.name}`, t);
+    if (!this.fn.types.includes(t.name)) return this.fault('name', `there is no type ${t.name}`, t);
     for (const l of this.lambdas) if (!l.e.types.includes(t.name)) l.e.types.push(t.name);
   }
   name(e: Expr & { k: 'name' }): void {
@@ -80,7 +80,7 @@ class Names {
   }
   fold(e: Expr, x: ReturnType<typeof compute>): void {
     if (typeof x !== 'string') e.exact = x;
-    else this.fault(WHY[x][0], `${exprText(e)} ${WHY[x][1]}`, e);
+    else this.fault(WHY[x][0], `${exprText(e)} ${WHY[x][1]}${x === 'whole' && e.k === 'binary' && e.op === 'div' ? '; / divides fractions' : ''}`, e);
   }
   expr(e: Expr): void {
     switch (e.k) {
@@ -95,7 +95,7 @@ class Names {
       case 'binary':
         this.expr(e.a);
         this.expr(e.b);
-        if (e.a.exact && e.b.exact && '+-*/%'.includes(e.op)) this.fold(e, compute(e.op, e.a.exact, e.b.exact));
+        if (e.a.exact && e.b.exact && ARITH.includes(e.op)) this.fold(e, compute(e.op, e.a.exact, e.b.exact));
         return;
       case 'choice': [e.c, e.a, e.b].forEach(x => this.expr(x)); return;
       case 'call': [e.f, ...e.args].forEach(x => this.expr(x)); return;
@@ -159,6 +159,10 @@ class Names {
         this.expr(s.a);
         this.expr(s.b);
         return this.loop(s.body, () => { s.local = this.declare('for', s.name, s); });
+      case 'bad':
+        this.block(s.body);
+        if (s.name) s.local = this.declare(s.word!, s.name, s);
+        return;
     }
   }
   run(): Fault[] {
@@ -194,11 +198,14 @@ export function leaves(body: Stmt[]): boolean {
 export function resolve(unit: Unit): Fault[] {
   const count = new Map<string, number>();
   for (const f of unit.fns) count.set(f.name, (count.get(f.name) ?? 0) + 1);
-  const faults: Fault[] = [];
+  const faults: Fault[] = [], all = new Set(count.keys());
   for (const f of unit.fns) {
     f.mentions = new Set();
     if (count.get(f.name)! > 1) faults.push({ code: 'name', text: `there are ${count.get(f.name)} functions ${f.name}`, node: f.id, line: f.line, column: f.column });
-    faults.push(...new Names(f, new Set(count.keys())).run());
+    const found = new Names(f, all).run();
+    // What a line says that could not be read is not known, so nothing is said about the names around it.
+    if (f.broken) f.mentions = new Set();
+    else faults.push(...found);
   }
   return faults;
 }
