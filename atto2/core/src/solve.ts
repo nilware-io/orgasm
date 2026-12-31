@@ -21,13 +21,16 @@
  * =========
  * An operator, a call or a conversion is a question about classes. `run` works in rounds. It applies
  * all joins, then asks every open question about one frozen state, then applies all answers
- * together. Refusals wait until nothing else can be answered, so that an error speaks of finished
- * types. When nothing moves, three things follow, each only if the one before changed nothing:
- * operators whose operands are still open make one class of them and the result, because `+ - * / %`
- * take and give one type; equal questions are merged; numbers that nothing else can decide get
- * `int` or `float`, all together. Numbers that wait for something are left out, but if nothing can
- * come from outside and nothing else moves, they get theirs too. Without the first two the needs of a function would double with
- * each level of calls.
+ * together. When nothing moves, five things follow, each only if the ones before changed nothing:
+ *
+ *   1. calls whose types are not finished are looked up with their open parts
+ *   2. refusals, so that an error speaks of finished types
+ *   3. operators whose operands are still open make one class of them, because `+ - * / %` take and
+ *      give one type, and `< <= > >=` take one
+ *   4. equal questions are merged. Without 3 and 4 the needs of a function would double with each level of calls
+ *   5. numbers that nothing else can decide get `int` or `float`, all together. Numbers that wait for
+ *      something are left out, but if nothing can come from outside, they get theirs too
+ *
  * So no order of lines, joins or functions can change the outcome. A seed shuffles every internal
  * order, which is how the tests check this.
  *
@@ -36,10 +39,10 @@
  *
  * Calls
  * =====
- * If a call has finished types and they alone decide the result, the result is looked up in
- * `World.outcome` and the body is not read again. If the use has a part in it, as in `${ 5 }`, or if
- * there is an error to show, the body is read here. A type may turn out to be wrong after it was used
- * for this, so a function with an error is solved again without the shortcut. A call inside a call of the same thing: `again`.
+ * `enter` has the rule. A call is solved by itself, once for each set of types, in check.ts, `find`. The solver pauses
+ * with the calls that it `wanted`, and gets an `Outcome` that says what a use may still decide. The body is read here only
+ * if that is not enough, or to show an error where it stands. A type may turn out to be wrong after it was used
+ * for this, so a function with an error is solved again without the shortcut (`slow`).
  *
  * Place of an error
  * =================
@@ -56,36 +59,47 @@ export interface Number_ { value: Exact; at: At }
 /** `about`: the classes it speaks of. If one of them turns out broken, only that is reported. */
 export interface Problem { code: string; text: string; at: At; causes: At[]; about?: number[] }
 
-export interface Type { head: string; of: Type[]; key: string }
+/** `height`: how many types stand inside each other. `shape`: which functions stand in it; what is no function is a dot. */
+export interface Type { head: string; of: Type[]; key: string; height: number; shape: string }
 
 export interface Question {
   k: 'arith' | 'compare' | 'whole' | 'plain' | 'convert' | 'print' | 'value' | 'call' | 'header';
-  op: string; c: number[]; at: At; depth: number; frame: Frame | null; own?: string;
+  op: string; c: number[]; at: At; frame: Frame | null; own?: string;
   /** `arith` and `compare`: the operands are one class, and only its type is waited for. */
   tied?: boolean;
   /** The operands that are numbers, as they are written. For people. */
-  texts?: (string | undefined)[];
+  written?: (Expr | undefined)[];
   /** Waits for its turn in the next round. */
   due?: boolean;
-  /** A call that leads to itself and waits for the types of its values. */
+  /** Recursion that waits for the types of its values. */
   back?: boolean;
 }
-/** What an answer changes. A refusal waits until no other question can be answered. */
-type Answer = (() => void) & { refusal?: boolean };
-/** `all`: the types of a function's whole group. */
-export interface Frame { head: string; c: number[]; result: number; up: Frame | null; all?: number[] }
+/**
+ * What an answer changes. A refusal waits until no other question can be answered. So does a `late` one, before the
+ * refusals: a call that would be read here now, but may be looked up when its types are finished. Of several answers
+ * that are to be `first`, the one at the first place is applied first: it reads the body, and the others share it.
+ */
+type Answer = (() => void) & { refusal?: boolean; late?: boolean; first?: boolean };
+/**
+ * The body in which a question stands. `c`: the values and copies of its call; `all`: the classes of a `CallFact`.
+ * `depth`: how many stand around it. `key`: its call, when its types are finished.
+ */
+export interface Frame { head: string; c: number[]; result: number; up: Frame | null; all?: number[]; depth?: number; ring?: Ring; key?: string }
+/** The calls of one ring that are read together here, by their keys. */
+type Ring = Map<string, Frame>;
 
 /** `alone` marks a type that a number got because nothing else decided it. */
 interface Head { of: number[]; from: Map<string, At>; alone: boolean }
 
 export interface Slot { fn: string; name: string; kind: 'param' | 'type' | 'result' }
 
-/** What callers know about a function: its types as a small graph, and its open questions. */
-export interface Summary {
-  slots: Slot[]; start: number; params: number; types: number;
+/** Types as a small graph, and the questions about them that are still open. `binding`: the nodes that a reader starts from. */
+export interface Graph {
   nodes: { head: string | null; of: number[]; numbers: Number_[]; dead: boolean }[];
   binding: number[]; questions: Question[];
 }
+/** What callers know about a function. */
+export interface Summary extends Graph { slots: Slot[]; start: number; params: number; types: number }
 
 export interface Group { names: string[]; slots: Slot[] }
 
@@ -94,25 +108,48 @@ export interface World {
   summary(fn: string): Summary;
   lambda(id: string): Lambda;
   group(fn: string): Group;
-  /** The result of calling `f` with finished types, if these alone decide it. `bad`: the call has errors. */
-  outcome(f: Type, args: Type[]): Outcome | 'open' | 'bad';
+  /** What a call gives by itself. */
+  outcome(call: Call): Outcome | Silent;
+  /** The calls that lead to this one and that it leads to, if it was solved and there are any. */
+  ring(key: string): Set<string> | undefined;
+  /** Notes that the body `from` makes the call `to`. Both are `shape`s. `itself`: the called thing is given to itself. */
+  makes(from: string, to: string, itself: boolean): void;
+  /** Whether this call, which was solved without an error or stands in the ring that is solved now, is recursion. */
+  recursion(from: string, to: string, itself: boolean, now: boolean): boolean;
 }
-/** `c`: the types of a `CallFact`. */
-export interface Outcome { result: Type; c: Type[] }
+/** A call by the types of its values, the function first. `open`: the same if parts of them are not decided. */
+export interface Call { key: string; values: Type[]; open: Graph | null }
+/**
+ * `result` and `c`, the types of a `CallFact`, are what the call gives if no use has a part in it. A result is
+ * `free` if a use may still decide a number in it. `graph` says how: the result, then `c`, or for an open call its
+ * values. It is null if that needs the body. `result` is null for an open call, and if the call alone is an error or
+ * nothing decides it (`open`).
+ */
+export interface Outcome { result: Type | null; c: Type[]; free: boolean; open: boolean; graph: Graph | null }
+/**
+ * `bad`: an error, whatever the use. `endless`: it never repeats a type, or not soon enough. `ring`: the call that is being
+ * solved and this one lead to each other. `unknown`: not solved yet; the solver has to pause.
+ */
+export type Silent = 'bad' | 'endless' | 'ring' | 'unknown';
 
 export interface Env {
   locals: Map<Local, number>; pins: number[]; types: Map<string, number>;
   mono: { names: string[]; c: number[] } | null;
-  trail: string[]; depth: number; frame: Frame | null; own: boolean;
+  trail: string[]; frame: Frame | null; own: boolean;
 }
 
 export interface CallFact { head: string; c: number[]; result: number; args: number[] }
 
-export const DEPTH = 64;
+/** How the two texts for `endless` begin. */
+const CIRCLE = 'a type would contain itself', DEEP = 'the types of these calls do not end';
+/** So many types may stand inside each other in a value of a call, and so many finished calls may lead to each other. */
+export const DEPTH = 256, RING = 100;
 export const LOOKS = 100_000;
 export const CLASSES = 200_000;
 /** So many places are kept for each value that stands in a class; copies of copies would double them. */
 const PLACES = 4;
+/** So many calls that are an error by themselves are read in place to show it. */
+const SHOWN = 30;
 
 /** The exact numbers of a class: value, then place. */
 type Numbers = Map<string, Map<string, Number_>>;
@@ -143,12 +180,18 @@ function hash(text: string, seed: number): string {
 }
 
 /** Names a type. Lambdas that copy lambdas can hold the same type many times, so long names are hashed. */
-export function typeKey(head: string, of: Type[]): string {
+export function typeKey(head: string, of: { key: string }[]): string {
   const key = of.length ? `${head}<${of.map(t => t.key).join(',')}>` : head;
   return key.length < 300 ? key : `${head}<${hash(key, 1)}.${hash(key, 2)}>`;
 }
-export const makeType = (head: string, of: Type[] = []): Type => ({ head, of, key: typeKey(head, of) });
+/** Whether values of this type can be called. */
+const isFunction = (head: string): boolean => head === 'print' || head.includes(':');
+const shapeKey = (head: string, of: string[]): string => typeKey(head, of.map(key => ({ key })));
+export const makeType = (head: string, of: Type[] = []): Type => ({
+  head, of, key: typeKey(head, of), height: of.reduce((n, t) => Math.max(n, t.height + 1), 0), shape: isFunction(head) ? shapeKey(head, of.map(t => t.shape)) : '.',
+});
 export const OPEN = makeType('_');
+export const callKey = (values: Type[]): string => `${values[0].key}(${values.slice(1).map(a => a.key).join()})`;
 
 export const atKey = (a: At): string => [...a.trail, a.node].join('>');
 
@@ -204,10 +247,16 @@ export class Solver {
   world: World; random?: Random;
   parent: number[] = []; heads: Map<string, Head>[] = []; numbers: Numbers[] = []; dead: boolean[] = []; told: boolean[] = [];
   joins: [number, number][] = []; open = new Set<Question>(); problems: Problem[] = [];
-  due: Question[] = []; watch = new Map<number, Set<Question>>(); refused = new Set<Question>();
+  due: Question[] = []; watch = new Map<number, Set<Question>>(); refused = new Set<Question>(); later = new Set<Question>();
   places: { id: string; c: number; name?: string }[] = []; calls = new Map<string, CallFact>(); looks = 0; over = false;
   /** Set in a solver that only looks for an `Outcome`: it gives up at the first error. */
-  probe = false;
+  probe = false; endless = false; wrong = false;
+  /** In such a solver: the key of the call that is solved. */
+  key = '';
+  /** Calls whose `Outcome` is needed before this round can go on. */
+  wanted: Call[] = []; resting = false;
+  /** Recursion that is an error by itself, and which of it was read here to show the error. */
+  suspects: At[] = []; shown = new Set<string>();
   /** The type names `<T>` of the functions being read. Inside its function such a type stays any type. */
   names: { fn: string; name: string; c: number }[] = [];
   limit = LOOKS;
@@ -215,6 +264,10 @@ export class Solver {
   slow = false;
   /** Results that came from an `Outcome`, with the classes they follow from. */
   derived: [number[], number][] = [];
+  /** Finished types of classes. They stay until a class breaks. */
+  ice = new Map<number, Type>();
+  /** What `frozen`, `height` and `shape` found in one round for classes that are not finished. */
+  unfinished = new Set<number>(); heights = new Map<number, number>(); shapes = new Map<number, string>();
   finished = new Map<number, Type>(); taken = new Map<string, number>();
 
   constructor(world: World, random?: Random) {
@@ -276,12 +329,12 @@ export class Solver {
     this.next(q);
   }
   /**
-   * `q` could not be answered. An answer depends on the `state` of the classes in `q.c`; only a call that `again` lets
-   * wait looks deeper, so it is asked in every round.
+   * `q` could not be answered. An answer depends on the `state` of the classes in `q.c`, a late one on all that is
+   * open inside them. Recursion that waits also looks at whether types are the same, so it is asked in every round.
    */
-  waits(q: Question): void {
-    if (q.k === 'call' && this.head(q.c[0]) !== null) return this.next(q);
-    for (const c of q.c) {
+  waits(q: Question, late = false): void {
+    if (q.k === 'call' && this.head(q.c[0]) !== null && !late) return this.next(q);
+    for (const c of late ? this.allVars(q.c.slice(0, -1)) : q.c) {
       const r = this.root(c), all = this.watch.get(r);
       if (all) all.add(q);
       else this.watch.set(r, new Set([q]));
@@ -309,6 +362,7 @@ export class Solver {
         }
       }
       const now = this.state(a);
+      if (now === 'broken') this.ice.clear();
       [a, b].forEach((c, i) => { if (before[i] !== now) this.touch(c); });
       const [x, y] = [a, b].map(c => this.watch.get(c) ?? new Set<Question>()), [few, many] = x.size < y.size ? [x, y] : [y, x];
       few.forEach(q => many.add(q));
@@ -339,7 +393,7 @@ export class Solver {
   }
   vars(c: number, all = true, out = new Set<number>(), seen = new Set<number>()): Set<number> {
     c = this.root(c);
-    if (seen.has(c)) return out;
+    if (seen.has(c) || this.ice.has(c)) return out;
     seen.add(c);
     if (!this.heads[c].size) out.add(c);
     const heads = [...this.heads[c]];
@@ -367,11 +421,62 @@ export class Solver {
     return t;
   }
   /** The type of a class if it is finished, asked before the end of `run`. A type that contains itself is not. */
-  frozen(c: number, above: number[] = []): Type | null {
-    const r = this.root(c), h = this.head(r);
-    if (h === null || above.includes(r)) return null;
-    const of = this.inside(r).map(i => this.frozen(i, [...above, r]));
-    return of.includes(null) ? null : makeType(h, of as Type[]);
+  frozen(c: number): Type | null {
+    const r = this.root(c), h = this.head(r), old = this.ice.get(r);
+    if (old || this.unfinished.has(r)) return old ?? null;
+    this.unfinished.add(r);
+    const of = this.inside(r).map(i => this.frozen(i));
+    if (h === null || of.includes(null)) return null;
+    const t = makeType(h, of as Type[]);
+    this.unfinished.delete(r);
+    this.ice.set(r, t);
+    return t;
+  }
+  /** Whether there is an error somewhere in the type. */
+  spoiled(c: number, seen = new Set<number>()): boolean {
+    const r = this.root(c);
+    if (seen.has(r) || this.ice.has(r)) return false;
+    seen.add(r);
+    return this.lost(r) || this.inside(r).some(o => this.spoiled(o, seen));
+  }
+  /** The values of a call with open parts, without the numbers that stand there. Equal ones have equal keys. */
+  pattern(values: number[]): Call {
+    const nodes: Graph['nodes'] = [], index = new Map<number, number>();
+    const node = (c: number): number => {
+      const r = this.root(c), old = index.get(r), n: Graph['nodes'][number] = { head: this.head(r), of: [], numbers: [], dead: false };
+      if (old !== undefined) return old;
+      index.set(r, nodes.length);
+      nodes.push(n);
+      n.of = this.inside(r).map(node);
+      return index.get(r)!;
+    };
+    const binding = values.map(node), text = nodes.map(n => `${n.head ?? '_'} ${n.of.join()}`).join('; ') + ` | ${binding.join()}`;
+    return { key: text.length < 300 ? text : `${hash(text, 1)}.${hash(text, 2)} open`, values: [], open: { nodes, binding, questions: [] } };
+  }
+  /** How many types stand inside each other. */
+  height(c: number): number {
+    const r = this.root(c), old = this.frozen(r)?.height ?? this.heights.get(r);
+    if (old !== undefined) return old;
+    this.heights.set(r, 0);
+    const most = this.inside(r).reduce((n, o) => Math.max(n, this.height(o) + 1), 0);
+    this.heights.set(r, most);
+    return most;
+  }
+  /** Which functions stand in a class. What is no function, or not known yet, is a dot. */
+  shape(c: number): string {
+    const r = this.root(c), h = this.head(r), old = this.frozen(r)?.shape ?? this.shapes.get(r);
+    if (old !== undefined) return old;
+    this.shapes.set(r, '.');
+    const s = h !== null && isFunction(h) ? shapeKey(h, this.inside(r).map(i => this.shape(i))) : '.';
+    this.shapes.set(r, s);
+    return s;
+  }
+  /** The same for a call. It says which calls its body makes, because no call depends on the type of a number. */
+  shapeOf(x: Frame): string { return shapeKey(x.head, x.c.map(c => this.shape(c))); }
+  thaw(): void {
+    this.unfinished.clear();
+    this.heights.clear();
+    this.shapes.clear();
   }
   from(c: number): At[] {
     return [...this.heads[this.root(c)].values()].flatMap(h => [...h.from.values()]).sort(compareAt);
@@ -420,8 +525,8 @@ export class Solver {
 
   // From text to joins and questions
 
-  ask(k: Question['k'], op: string, c: number[], at: At, env: { depth: number; frame: Frame | null }, own?: string, texts?: (string | undefined)[]): void {
-    this.add({ k, op, c, at, depth: env.depth, frame: env.frame, own, texts });
+  ask(k: Question['k'], op: string, c: number[], at: At, env: { frame: Frame | null }, own?: string, written?: (Expr | undefined)[]): void {
+    this.add({ k, op, c, at, frame: env.frame, own, written });
   }
   expr(e: Expr, env: Env, value = true): number {
     const c = this.build(e, env, value);
@@ -460,10 +565,10 @@ export class Solver {
         const a = this.expr(e.a, env), b = this.expr(e.b, env);
         if ('+-*/%'.includes(e.op)) {
           const r = this.fresh();
-          this.ask('arith', e.op, [a, b, r], at, env, undefined, [e.a, e.b].map(x => x.exact && exprText(x)));
+          this.ask('arith', e.op, [a, b, r], at, env, undefined, [e.a, e.b].map(x => x.exact && x));
           return r;
         }
-        this.ask('compare', e.op, [a, b], at, env, undefined, [e.a, e.b].map(x => x.exact && exprText(x)));
+        this.ask('compare', e.op, [a, b], at, env, undefined, [e.a, e.b].map(x => x.exact && x));
         return this.known('bool', [], at);
       }
       case 'choice': {
@@ -511,7 +616,7 @@ export class Solver {
         const c = s.local ? env.locals.get(s.local) ?? this.lostClass() : this.lostClass(), v = this.expr(s.e, env);
         if (s.op === '=') return this.join(c, v);
         const r = this.fresh();
-        this.ask('arith', s.op[0], [c, v, r], at, env, undefined, [undefined, s.e.exact && exprText(s.e)]);
+        this.ask('arith', s.op[0], [c, v, r], at, env, undefined, [undefined, s.e.exact && s.e]);
         return this.join(c, r);
       }
       case 'do': this.expr(s.e, env, false); return;
@@ -590,8 +695,10 @@ export class Solver {
         const bad = heads.findIndex(t => t !== null && !(isNumber(t) || equal && (t === 'bool' || t === 'option')));
         if (bad >= 0) return refuse('not-possible', `${this.show(c[bad])} has no ${q.op}`, [c[bad]]);
         if (q.tied) return heads[0] === null ? null : done;
-        if (!c.every(o => this.settled(o))) return null;
         const inner = c.map((o, i) => heads[i] === 'option' ? this.inside(o)[0] : o);
+        const named = c.some((o, i) => heads[i] === null && this.named(o)) && rigid(inner[0], inner[1]);
+        if (named) return named;
+        if (!c.every(o => this.settled(o))) return null;
         if (heads.every(t => t === 'option')) return () => this.join(inner[0], inner[1]);
         const [x, y] = inner.map(o => this.head(o));
         if (x && y && x !== y) return refuse('two-types', this.apart(c[0], c[1], q.op), c);
@@ -636,21 +743,9 @@ export class Solver {
     const count = (n: number, name: string, hint = '') => args.length === n ? null
       : refuse('not-possible', `${name} takes ${n} value${n === 1 ? '' : 's'}, ${args.length} given${hint}`, []);
     const fact = (c: number[]) => { if (q.own) this.calls.set(q.own, { head: h, c, args, result: r }); };
-    const below = { depth: q.depth + 1, frame: q.frame }, trail = [...q.at.trail, q.at.node];
-    const short = () => {
-      const types = this.slow || this.probe && !q.depth ? [null] : [f, ...args].map(x => this.frozen(x));
-      if (types.includes(null)) return null;
-      const known = this.world.outcome(types[0]!, types.slice(1) as Type[]);
-      if (known === 'bad' && this.probe) this.over = true;
-      return typeof known === 'string' ? null : () => {
-        const result = this.given(known.result, q.at.node);
-        this.derived.push([[f, ...args], result]);
-        this.join(r, result);
-        fact(known.c.map(t => this.given(t, q.at.node)));
-      };
-    };
+    const trail = [...q.at.trail, q.at.node];
     if (h === 'print') return count(1, 'print') ?? (() => {
-      this.ask('print', '', [args[0]], q.at, below);
+      this.ask('print', '', [args[0]], q.at, q);
       this.join(r, this.known('void', [], q.at));
       fact([]);
     });
@@ -664,104 +759,203 @@ export class Solver {
       });
     }
     if (h.startsWith('fn:')) {
-      const s = this.world.summary(h.slice(3));
-      const wrong = count(s.params, h.slice(3));
-      if (wrong) return wrong;
-      const old = (s.questions.some(x => x.k === 'call') ? this.again(q, h, args) : null) ?? short() ?? this.deep(q, trail);
-      if (old === 'wait') return this.back(q, args.map((_, i) => this.closed(s, s.binding[s.start + i])));
-      if (old) return () => {
-        old();
-        if (q.own && !this.calls.has(q.own)) fact(this.outer(q, h));
-      };
-      const frame = { head: h, c: args, result: r, up: q.frame };
-      return (() => {
-        const n = s.nodes.map(() => this.fresh());
-        s.nodes.forEach((x, i) => {
-          if (x.head) this.heads[n[i]].set(x.head, { of: x.of.map(o => n[o]), from: new Map([[atKey(q.at), q.at]]), alone: false });
-          this.dead[n[i]] = x.dead;
-          const at = (a: At) => ({ node: a.node, trail: [...trail, ...a.trail] });
-          for (const m of x.numbers) this.hold(n[i], { value: m.value, at: at(m.at) });
+      const s = this.world.summary(h.slice(3)), frame: Frame = { head: h, c: args, result: r, up: q.frame };
+      return count(s.params, h.slice(3)) ?? this.enter(q, frame, s.questions.some(x => x.k === 'call'), fact,
+        () => args.map((_, i) => this.closed(s, s.binding[s.start + i])),
+        () => {
+          const c = frame.all = this.paste(s, q.at, frame, 0);
+          args.forEach((a, i) => this.join(a, c[s.start + i]));
+          this.join(frame.result, c[s.start + s.params + s.types]);
+          fact(c);
         });
-        const c = s.binding.map(b => n[b]);
-        args.forEach((a, i) => this.join(a, c[s.start + i]));
-        this.join(r, c[s.start + s.params + s.types]);
-        for (const x of s.questions) this.add({ ...x, due: false, back: false, c: x.c.map(o => n[o]), at: { node: x.at.node, trail: [...trail, ...x.at.trail] }, ...below, frame });
-        fact(c);
-      });
     }
     if (h.startsWith('lambda:')) {
-      const l = this.world.lambda(h.slice(7));
-      const c = [...this.inside(f), ...args];
-      const wrong = count(l.pins, 'the lambda', !l.params && args.length > l.pins ? '. One that ignores a value has to name it: ${ x -> .. }' : '');
-      if (wrong) return wrong;
-      const old = this.again(q, h, c) ?? short() ?? this.deep(q, trail);
-      if (old === 'wait') return this.back(q, (l.params ?? []).map(p => p.type && (p.type.of || !/^[A-Z]/.test(p.type.name)) ? this.frozen(this.written(p.type, { types: new Map() } as Env, q.at)) : null));
-      if (old) return () => {
-        old();
-        if (q.own && !this.calls.has(q.own)) fact(this.inside(f));
-      };
-      return () => {
-        const env = this.lambdaEnv(l, this.inside(f), args, trail, { ...below, frame: { head: h, c, result: r, up: q.frame } });
-        this.join(r, this.expr(l.body, env, false));
-        fact(this.inside(f));
-      };
+      const l = this.world.lambda(h.slice(7)), inside = this.inside(f), frame: Frame = { head: h, c: [...inside, ...args], result: r, up: q.frame, all: inside };
+      return count(l.pins, 'the lambda', !l.params && args.length > l.pins ? '. One that ignores a value has to name it: ${ x -> .. }' : '') ?? this.enter(q, frame, true, fact,
+        () => (l.params ?? []).map(p => p.type && (p.type.of || !/^[A-Z]/.test(p.type.name)) ? this.frozen(this.written(p.type, { types: new Map() } as Env, q.at)) : null),
+        () => {
+          this.join(frame.result, this.expr(l.body, this.lambdaEnv(l, inside, args, trail, { frame }), false));
+          fact(inside);
+        });
     }
     return refuse('not-possible', `${this.show(f)} cannot be called`, [f]);
   }
   /**
-   * A call inside a call of the same thing. With the same types it has the same result and is not opened
-   * again. Its types have to be known first, and it does not decide them itself: a number that nothing
-   * else decides gets its default type. So a lambda has the same types inside whether it is read as a part
-   * of its caller or alone, and one that calls itself is not opened again and again.
+   * How the call `q` of a function or lambda gets its types. `read` reads the body here, in `frame`.
+   *
+   * RECURSION is a call with the same shape as the body in which it stands, or one that leads back to that body and gives
+   * the called thing to itself, as `f(f, n)`. In a circle without such a call, every call is recursion. The types of its
+   * values are finished first, and a number there that nothing decides gets its default. If they are the types of that
+   * body, it is that body. Else it gives what it gives by itself, and nothing here decides anything in it.
+   *
+   * ANY OTHER CALL is looked up: what it gives by itself, and the numbers that are left to its use. The body
+   * is read here only if that does not say all. If its types are not finished, this happens when nothing else can be answered.
+   * Whether it is recursion is known only then, unless it is a call of the body itself.
+   *
+   * A RING is all calls with finished types that lead to each other. They have one set of types, like functions that call
+   * each other, so inside a ring a call is read here once and shared.
+   *
+   * All this looks at the call and at the body it stands in, and never further out. So a body has the same types
+   * wherever it is read, and what a call gives by itself does not depend on who asked first.
    */
-  again(q: Question, head: string, c: number[]): (() => void) | 'wait' | null {
-    let wait = false;
-    for (let x = q.frame; x; x = x.up) {
-      const y = x;
-      if (y.head !== head) continue;
-      if (y.c.every((o, i) => this.same(o, c[i]))) return () => {
-        y.c.forEach((o, i) => this.join(o, c[i]));
-        this.join(y.result, q.c[q.c.length - 1]);
-      };
-      wait ||= y.c.some((o, i) => !this.same(o, c[i]) && [o, c[i]].some(v => this.unsure(v)));
-    }
-    return wait ? 'wait' : null;
-  }
-  /** `again` lets `q` wait. The types that the header of the called function writes are known already. */
-  back(q: Question, header: (Type | null)[]): (() => void) | null {
-    if (q.back) return null;
-    return () => {
-      header.forEach((t, i) => { if (t) this.join(q.c[i + 1], this.given(t, q.at.node)); });
+  enter(q: Question, frame: Frame, loops: boolean, fact: (c: number[]) => void, header: () => (Type | null)[], read: () => void): Answer | null {
+    const values = q.c.slice(0, -1), r = frame.result, types = values.map(c => this.frozen(c)), up = q.frame;
+    frame.depth = (up?.depth ?? 0) + 1;
+    if (frame.depth > DEPTH || values.some(c => this.height(c) > DEPTH)) return this.deep(q);
+    if (this.probe && !up) return () => {
+      frame.ring = new Map([[this.key, frame]]);
+      read();
+    };
+    const call = types.includes(null) ? null : { key: callKey(types as Type[]), values: types as Type[], open: null };
+    const share = (x: Frame) => () => {
+      x.c.forEach((c, i) => this.join(c, frame.c[i]));
+      this.join(x.result, r);
+      fact(x.all!);
+    };
+    if (loops && up?.head === frame.head && up.c.every((c, i) => this.same(c, frame.c[i]))) return share(up);
+    const from = up && this.shapeOf(up), to = this.shapeOf(frame);
+    let back = loops && (!!q.back || from === to);
+    const wait = () => q.back ? null : () => {
+      header().forEach((t, i) => { if (t) this.join(q.c[i + 1], this.given(t, q.at.node)); });
       this.add({ ...q, due: false, back: true });
     };
+    const finished = () => [frame, up!].some(x => x.c.some(c => this.unsure(c))) ? wait() : () => this.quiet(r);
+    if (back && (!call || up!.c.some(c => !this.frozen(c)))) return finished();
+    if (values.some(c => this.spoiled(c))) return () => q.c.forEach(c => this.quiet(c));
+    if (!call && !this.resting) return Object.assign(() => { }, { late: true });
+    if (!loops && !call) return read;
+    const itself = values.slice(1).some(c => this.shape(c) === this.shape(values[0]));
+    if (from && loops) this.world.makes(from, to, itself);
+    const ask = call ?? this.pattern(values), known = this.world.outcome(ask);
+    if (known === 'unknown') {
+      this.wanted.push(ask);
+      return null;
+    }
+    if (known === 'bad') back ||= itself && !!up && this.holdsItself(up);
+    else if (known !== 'endless') back ||= loops && !!from && this.world.recursion(from, to, itself, known === 'ring');
+    if (known !== 'endless' && back && (!call || up!.c.some(c => !this.frozen(c)))) return finished();
+    if (!call && frame.head.startsWith('fn:') && typeof known === 'object') return read;
+    const ring = this.ringOf(up, ask.key, known === 'ring');
+    if (ring) return Object.assign(() => {
+      const old = ring.get(ask.key);
+      if (old) return share(old)();
+      frame.ring = ring.set(ask.key, frame);
+      read();
+    }, { first: true });
+    if (this.slow && !back) return read;
+    if (known === 'endless') return this.deep(q);
+    if (known !== 'bad' && known !== 'ring' && !(back && !known.result && !known.open)) {
+      if (known.result && (back || !known.free)) return () => {
+        const result = this.given(known.result!, q.at.node);
+        this.derived.push([values, result]);
+        this.join(r, result);
+        fact(known.c.map(t => this.given(t, q.at.node)));
+      };
+      if (back) return wait();
+      return !known.graph ? read : () => {
+        const [result, ...c] = this.paste(known.graph!, q.at, frame, 1);
+        this.derived.push([values, result]);
+        this.join(r, result);
+        if (!call) c.splice(0, values.length, ...frame.all!).forEach((x, i) => this.join(x, values[i]));
+        fact(c);
+      };
+    }
+    if (this.probe) this.wrong = true;
+    return Object.assign(() => {
+      const open = this.allVars(values), held = [...this.vars(r)].some(v => open.has(v)), more = !this.shown.has(ask.key) && this.shown.size < SHOWN;
+      this.suspects.push(q.at);
+      if (!held || !more) this.quiet(r);
+      if (!more) return;
+      this.shown.add(ask.key);
+      if (!held) frame.result = this.fresh();
+      read();
+    }, { first: true });
   }
+  /**
+   * Whether the thing with the body `x` was given to itself. Not all circles of a call with an error are known, and then this
+   * says what is recursion. Such a program is refused either way.
+   */
+  holdsItself(x: Frame): boolean {
+    const itself = shapeKey(x.head, x.head.startsWith('lambda:') ? x.all!.map(c => this.shape(c)) : []);
+    return x.c.some(c => this.shape(c) === itself);
+  }
+  /**
+   * The calls of a ring that are read here already, if the body `up` belongs to the ring of the call `key`. `probe`: this solver
+   * solves a call of that ring, so all of it belongs to that call.
+   */
+  ringOf(up: Frame | null, key: string, probe: boolean): Ring | null {
+    let top = up;
+    if (!up || !top) return null;
+    if (probe) {
+      while (top.up) top = top.up;
+      return top.ring!;
+    }
+    const all = this.world.ring(key), inside = (x: Frame) => all!.has(this.keyOf(x));
+    if (!all || !inside(up)) return null;
+    while (top.up && inside(top.up)) top = top.up;
+    const ring = top.ring ??= new Map();
+    for (let x: Frame = up; ; x = x.up!) {
+      if (!ring.has(x.key!)) ring.set(x.key!, x);
+      if (x === top) return ring;
+    }
+  }
+  /** The key of the call that a body belongs to, or an empty text if its types are not finished. */
+  keyOf(x: Frame): string {
+    if (x.key) return x.key;
+    const inside = x.head.startsWith('lambda:') ? x.all!.length : 0, types = x.c.map(c => this.frozen(c));
+    if (types.includes(null)) return '';
+    return x.key = callKey([makeType(x.head, types.slice(0, inside) as Type[]), ...types.slice(inside) as Type[]]);
+  }
+  /** A copy of a graph. `skip`: so many steps of its places lead to the call itself. Its heads come from `at`. */
+  paste(g: Graph, at: At, frame: Frame, skip: number): number[] {
+    const n = g.nodes.map(() => this.fresh()), trail = [...at.trail, at.node], frames = new Map<Frame, Frame>();
+    const place = (a: At) => ({ node: a.node, trail: [...trail, ...a.trail.slice(skip)] });
+    const moved = (x: Frame | null): Frame => {
+      if (!x?.up) return frame;
+      const f = frames.get(x) ?? { head: x.head, c: x.c.map(o => n[o]), result: n[x.result], up: moved(x.up), all: x.all!.map(o => n[o]) };
+      f.depth = f.up!.depth! + 1;
+      frames.set(x, f);
+      return f;
+    };
+    g.nodes.forEach((x, i) => {
+      if (x.head) this.heads[n[i]].set(x.head, { of: x.of.map(o => n[o]), from: new Map([[atKey(at), at]]), alone: false });
+      this.dead[n[i]] = x.dead;
+      for (const m of x.numbers) this.hold(n[i], { value: m.value, at: place(m.at) });
+    });
+    for (const x of g.questions) this.add({ ...x, due: false, c: x.c.map(o => n[o]), at: place(x.at), frame: moved(x.frame) });
+    return g.binding.map(b => n[b]);
+  }
+  /** The classes on which the answer to `q` depends. Recursion that waits also looks at the body around it. */
+  needed(q: Question): number[] { return q.back ? [...q.c, ...q.frame!.c] : q.c; }
   /** The type of a node of a summary, if no part of it is open. */
-  closed(s: Summary, n: number, above: number[] = []): Type | null {
-    const { head, of } = s.nodes[n];
-    if (!head || above.includes(n)) return null;
-    const types = of.map(o => this.closed(s, o, [...above, n]));
-    return types.includes(null) ? null : makeType(head, types as Type[]);
-  }
-  /** The types of the instance that is being solved: a call of its own body that `again` found to be the same. */
-  outer(q: Question, head: string): number[] {
-    let x = q.frame!;
-    while (x.head !== head || !x.c.every((o, i) => this.same(o, q.c[i + 1]))) x = x.up!;
-    return x.all!;
+  closed(s: Summary, n: number, known = new Map<number, Type | null>()): Type | null {
+    const { head, of } = s.nodes[n], old = known.get(n);
+    if (old !== undefined) return old;
+    known.set(n, null);
+    const types = of.map(o => this.closed(s, o, known));
+    const t = !head || types.includes(null) ? null : makeType(head, types as Type[]);
+    known.set(n, t);
+    return t;
   }
   /** Whether a type is still to be decided somewhere in `c`. */
   unsure(c: number): boolean { return [...this.vars(c)].some(v => !this.lost(v)); }
-  deep(q: Question, trail: string[]): (() => void) | null {
-    return q.depth < DEPTH ? null : () => {
-      this.problem('endless', `more than ${DEPTH} calls inside each other while finding types`, { node: trail[0], trail: [] });
-      this.poison(q.c[q.c.length - 1]);
+  /**
+   * Calls that never repeat a type have to build ever deeper ones, because there are finitely many functions
+   * and lambdas. The depth belongs to the type, so no order and no memory of earlier calls has a part in this.
+   */
+  deep(q: Question): () => void {
+    if (this.probe) this.over = this.endless = true;
+    return () => {
+      this.problem('endless', `${DEEP}: more than ${DEPTH} inside each other, or more than ${RING} calls that lead to each other`, { node: [...q.at.trail, q.at.node][0], trail: [] });
+      this.quiet(q.c[q.c.length - 1]);
     };
   }
-  lambdaEnv(l: Lambda, inside: number[], pins: number[], trail: string[], x: { depth: number; frame: Frame | null; own?: boolean }): Env {
+  lambdaEnv(l: Lambda, inside: number[], pins: number[], trail: string[], x: { frame: Frame | null; own?: boolean }): Env {
     const k = l.copies.length, t = k + l.types.length;
     const env: Env = {
       locals: new Map(l.copies.map((c, i) => [c, inside[i]])), pins, types: new Map(l.types.map((n, i) => [n, inside[k + i]])),
       mono: inside.length > t ? { names: this.world.group(l.owner).names, c: inside.slice(t) } : null,
-      trail, depth: x.depth, frame: x.frame, own: !!x.own,
+      trail, frame: x.frame, own: !!x.own,
     };
     l.params?.forEach((p, i) => {
       if (p.type) this.join(pins[i], this.written(p.type, env, { node: p.id, trail }));
@@ -773,29 +967,73 @@ export class Solver {
 
   // Rounds
 
-  operandsWait(q: Question): boolean {
-    if (q.k === 'call') return !q.back;
-    if (q.k !== 'arith' && q.k !== 'compare' || q.tied) return false;
-    return (q.k === 'arith' ? q.c.slice(0, -1) : q.c).some(c => !this.settled(c));
+  /** The classes whose numbers wait for `q`. Recursion decides its result, but not its values. */
+  holds(q: Question): number[] {
+    if (q.k === 'call') return q.back ? q.c.slice(-1) : q.c;
+    if (q.k !== 'arith' && q.k !== 'compare' || q.tied) return [];
+    return (q.k === 'arith' ? q.c.slice(0, -1) : q.c).some(c => !this.settled(c)) ? q.c : [];
+  }
+  /** The open classes in `all`. Each class is visited once, also if it stands in many of them. */
+  allVars(all: Iterable<number>): Set<number> {
+    const out = new Set<number>(), seen = new Set<number>();
+    for (const c of all) this.vars(c, true, out, seen);
+    return out;
+  }
+  /**
+   * Adds to `from` all open classes that share an open question with one of them, step by step. Returns the questions. It goes
+   * from an open class up to all classes that hold it, and from a question down to what is in it, each class once.
+   */
+  linked(from: Set<number>): Set<Question> {
+    const out = new Set<Question>(), above = new Map<number, number[]>(), at = new Map<number, Question[]>(), up = new Set<number>(), down = new Set<number>();
+    const enter = (c: number): void => {
+      if (above.has(c)) return;
+      above.set(c, []);
+      for (const h of this.heads[c].values()) for (const o of h.of.map(o => this.root(o))) {
+        enter(o);
+        above.get(o)!.push(c);
+      }
+    };
+    for (const q of this.open) for (const c of new Set(this.needed(q).map(c => this.root(c)))) {
+      enter(c);
+      at.get(c)?.push(q) ?? at.set(c, [q]);
+    }
+    const todo = [...from];
+    while (todo.length) {
+      const c = this.root(todo.pop()!);
+      if (up.has(c)) continue;
+      up.add(c);
+      todo.push(...above.get(c) ?? []);
+      for (const q of at.get(c) ?? []) if (!out.has(q)) {
+        out.add(q);
+        const more = new Set<number>();
+        for (const x of this.needed(q)) this.vars(x, true, more, down);
+        for (const v of more) if (!from.has(v)) {
+          from.add(v);
+          todo.push(v);
+        }
+      }
+    }
+    return out;
   }
   /** Questions that must have the same answer become one. Returns whether anything changed. */
   merge(params: number[]): boolean {
-    const uses = new Map<number, number>(), bound = new Set<number>();
-    for (const p of params) this.vars(p).forEach(v => bound.add(v));
+    const uses = new Map<number, number>(), inner = [...params];
     for (const q of this.open) for (const c of q.c) {
       const r = this.root(c);
       uses.set(r, (uses.get(r) ?? 0) + 1);
-      if (this.heads[r].size) this.vars(r).forEach(v => bound.add(v));
+      if (this.heads[r].size) inner.push(r);
     }
+    const bound = this.allVars(inner);
     const key = (c: number): string => {
       const r = this.root(c), n = this.numbers[r];
       if (this.heads[r].size || !n.size || bound.has(r) || uses.get(r) !== 1) return String(r);
       return 'n' + [...n.keys()].sort().join();
     };
-    const groups = new Map<string, Question[]>();
+    const groups = new Map<string, Question[]>(), frames = new Map<Frame | null, number>();
     for (const q of this.open) {
       const c = q.k === 'arith' ? q.c.slice(0, -1) : q.c;
-      const k = `${q.k} ${q.op} ${q.k === 'call' && q.own ? q.own : ''} ${c.map(key).join()}`;
+      if (q.back && !frames.has(q.frame)) frames.set(q.frame, frames.size);
+      const k = `${q.k} ${q.op} ${q.k === 'call' && q.own ? q.own : ''} ${q.back ? frames.get(q.frame) : ''} ${c.map(key).join()}`;
       groups.get(k)?.push(q) ?? groups.set(k, [q]);
     }
     if (groups.size === this.open.size) return false;
@@ -814,52 +1052,77 @@ export class Solver {
     due.forEach(q => { q.due = false; });
     return due.filter(q => this.open.has(q));
   }
-  /** Asks `due` about one frozen state and applies the answers together. Returns whether there were any, or null at a limit. */
+  /**
+   * Asks `due` about one frozen state and applies the answers together. Returns whether there were any, or null to
+   * stop: at a limit, or because the results of other calls are `wanted`. Then the same round is asked again later.
+   */
   round(due: Question[]): boolean | null {
+    this.thaw();
     this.looks += due.length;
     if (this.looks > this.limit || this.parent.length > CLASSES) {
       this.over = true;
       return null;
     }
     if (this.random) this.random.shuffle(due);
-    const go: [Question, Answer][] = [];
-    for (const q of due) {
-      const a = this.answer(q);
-      if (a && !a.refusal) {
+    const go: [Question, Answer][] = [], answers = due.map(q => [q, this.answer(q)] as const);
+    if (this.stops()) {
+      this.looks -= due.length;
+      due.forEach(q => this.next(q));
+      return null;
+    }
+    for (const [q, a] of answers) {
+      this.refused.delete(q);
+      this.later.delete(q);
+      if (a && !a.refusal && !a.late) {
         go.push([q, a]);
         continue;
       }
-      if (a) this.refused.add(q);
-      else this.refused.delete(q);
-      this.waits(q);
+      if (a) (a.late ? this.later : this.refused).add(q);
+      this.waits(q, a?.late);
     }
+    this.give(go);
+    return go.length > 0;
+  }
+  /** Whether a round has to end here. Wanted calls come before an error that is known already: they may be endless. */
+  stops(): boolean {
+    if (!this.wanted.length && this.wrong) this.over = true;
+    this.wrong = false;
+    return this.over || this.wanted.length > 0;
+  }
+  give(go: [Question, Answer][]): void {
+    if (go.some(([, a]) => a.first)) go.sort((a, b) => compareQuestions(a[0], b[0]));
     for (const [q, a] of go) {
       this.open.delete(q);
-      this.refused.delete(q);
       a();
     }
+  }
+  /** Nothing else can be answered: now the late answers, or the refusals, again from one frozen state. */
+  rest(of: Set<Question>): boolean | null {
+    this.thaw();
+    this.resting = true;
+    const go = [...of].filter(q => this.open.has(q)).map((q): [Question, Answer] => [q, this.answer(q) ?? (() => { })]);
+    this.resting = false;
+    if (this.stops()) return null;
+    of.clear();
+    this.give(go);
     return go.length > 0;
   }
-  /** Nothing else can be answered: now the refusals, again from one frozen state. */
-  refusals(): boolean {
-    const go = [...this.refused].filter(q => this.open.has(q)).map(q => [q, this.answer(q)] as const);
-    this.refused.clear();
-    for (const [q, a] of go) {
-      this.open.delete(q);
-      a?.();
-    }
-    return go.length > 0;
-  }
+  /** To be called again as long as there are `wanted` calls, after they were solved: `solved` in check.ts. */
   run(params: number[]): void {
+    this.wanted = [];
     for (; ;) {
       this.apply();
       const now = this.round(this.take());
       if (now === null) return;
-      if (now || this.refused.size && this.refusals()) continue;
-      const wait = [...this.open].filter(q => q.k === 'arith' && !q.tied);
+      if (now) continue;
+      const more = this.later.size ? this.rest(this.later) : this.refused.size ? this.rest(this.refused) : false;
+      if (more === null) return;
+      if (this.probe && this.problems.length) this.over = true;
+      if (more) continue;
+      const wait = [...this.open].filter(q => (q.k === 'arith' || q.k === 'compare' && q.op !== '==' && q.op !== '!=') && !q.tied);
       if (wait.length) {
         for (const q of wait) {
-          const why = q.c.length > 2 && this.rigid(q.c[0], q.c[1]);
+          const why = q.op !== '-x' && this.rigid(q.c[0], q.c[1]);
           if (why) {
             this.open.delete(q);
             this.refuse(q, 'two-types', `${this.label(q.c[0])} ${q.op} ${this.label(q.c[1])}: ${why}`, [q.c[0], q.c[1]]);
@@ -872,12 +1135,14 @@ export class Solver {
         continue;
       }
       if (this.merge(params)) continue;
-      const held = new Set<number>();
-      for (const p of params) this.vars(p).forEach(v => held.add(v));
-      for (const q of this.open) if (this.operandsWait(q)) for (const c of q.c) this.vars(c).forEach(v => held.add(v));
+      const held = this.allVars([...params, ...[...this.open].flatMap(q => this.holds(q))]);
       const all = this.parent.map((_, c) => c).filter(c => this.parent[c] === c && !this.heads[c].size && this.numbers[c].size);
       let free = all.filter(c => !held.has(c));
-      if (!free.length && !params.some(p => this.vars(p).size)) free = all;
+      if (!free.length) {
+        const linked = this.allVars(params);
+        this.linked(linked);
+        free = all.filter(c => !linked.has(c));
+      }
       if (!free.length) return;
       for (const c of free) {
         const fraction = this.exacts(c).some(n => n.value.point || n.value.d !== 1n);
@@ -903,7 +1168,14 @@ export class Solver {
       }
       return seen;
     };
-    const near = new Map(roots.filter(c => this.heads[c].size && below(c).length).map(c => [c, reach(c)]));
+    /** What leads to nothing is in no circle. Few classes are left, mostly none. */
+    const count = new Map(roots.map(c => [c, below(c).length])), above = new Map<number, number[]>(), ends = roots.filter(c => !count.get(c));
+    for (const c of roots) for (const o of below(c)) above.get(o)?.push(c) ?? above.set(o, [c]);
+    for (let c = ends.pop(); c !== undefined; c = ends.pop()) for (const o of above.get(c) ?? []) {
+      count.set(o, count.get(o)! - 1);
+      if (!count.get(o)) ends.push(o);
+    }
+    const near = new Map(roots.filter(c => count.get(c)).map(c => [c, reach(c)]));
     const inCircle = [...near].filter(([c, r]) => r.has(c)).map(([c]) => c);
     const done = new Set<number>();
     for (const c of inCircle) {
@@ -912,15 +1184,29 @@ export class Solver {
       circle.forEach(d => done.add(d));
       if (circle.some(d => this.heads[d].size > 1)) continue;
       const from = circle.flatMap(d => this.from(d)).sort(compareAt);
-      this.problem('endless', 'a type would contain itself', from[0], from);
+      this.problem('endless', `${CIRCLE}${this.bound(circle)}`, from[0], from);
       for (const d of circle) {
         this.heads[d].clear();
         this.dead[d] = true;
       }
     }
   }
+  /** A hint, if one of these types is a lambda that calls a function of its own group. */
+  bound(circle: number[]): string {
+    for (const h of circle.flatMap(c => [...this.heads[c].keys()]).filter(h => h.startsWith('lambda:')).sort()) {
+      const l = this.world.lambda(h.slice(7)), names = this.world.group(l.owner).names.filter(n => l.calls.has(n));
+      if (names.length) return `. This lambda calls ${names[0]}, so it is a part of the types of ${names[0]}, and ${names[0]} cannot give it back or take it. A lambda can that is given to itself, as f(f, x)`;
+    }
+    return '';
+  }
   verdict(): void {
+    this.errors();
+    if (this.suspects.length && !this.problems.length) this.problem('not-possible', 'by itself this call has an error', [...this.suspects].sort(compareAt)[0]);
+  }
+  errors(): void {
     this.circles();
+    // One mistake: such a type also makes calls that never end.
+    if (this.problems.some(p => p.text.startsWith(CIRCLE))) this.problems = this.problems.filter(p => !p.text.startsWith(DEEP));
     const broken = (c: number) => this.heads[this.root(c)].size > 1, after = new Set<number>();
     for (let size = -1; size !== after.size;) {
       size = after.size;
@@ -931,7 +1217,8 @@ export class Solver {
       if (p !== c || after.has(c) && !this.derived.some(([from]) => from.some(x => this.root(x) === c && broken(x)))) return;
       const heads = [...this.heads[c]];
       if (heads.length > 1) {
-        const from = this.from(c), names = heads.map(([h, x]) => typeName(h, h === 'option' ? [this.show(x.of[0])] : [])).sort();
+        const from = this.from(c), all = heads.map(([h, x]) => typeName(h, h === 'option' ? [this.show(x.of[0])] : []));
+        const names = heads.map(([h], i) => all[i] === 'lambda' ? `lambda ${h.slice(7)}` : all[i]).sort();
         this.problem('two-types', `${names.join(' and ')} for one value`, from[0], from);
       } else if (heads.length) {
         if (this.told[c] && !isNumber(heads[0][0]) || heads[0][1].alone && this.dead[c]) return;
@@ -954,16 +1241,17 @@ export class Solver {
    * that on only if a part of it comes from there: a call may also wait for its own result, for ever.
    */
   undecided(params: number[]): void {
-    const S = new Set<number>();
-    for (const p of params) this.vars(p).forEach(v => S.add(v));
+    const S = this.allVars(params);
     if (S.size) this.parent.forEach((p, c) => { if (p === c && !this.heads[c].size && this.numbers[c].size) S.add(c); });
+    const reached = new Set<Question>();
     for (let moved = true; moved;) {
       moved = false;
       for (const q of this.open) {
         if (q.k !== 'arith' && q.k !== 'compare' && q.k !== 'call') continue;
         const ops = q.k === 'arith' ? q.c.slice(0, -1) : q.k === 'call' ? [q.c[0]] : q.c;
         if (!ops.every(o => this.settled(o) || S.has(this.root(o)))) continue;
-        if (!q.c.some(c => [...this.vars(c)].some(v => S.has(v)))) continue;
+        if (!this.needed(q).some(c => [...this.vars(c)].some(v => S.has(v)))) continue;
+        reached.add(q);
         for (const c of q.c) this.vars(c).forEach(v => {
           moved ||= !S.has(v);
           S.add(v);
@@ -984,6 +1272,10 @@ export class Solver {
       for (let i = 0; i < s.params + s.types; i++) say(missing(f.c[s.start + i]), `${s.slots[s.start + i].name} of ${f.head.slice(3)}`, { node: id, trail: [] });
     }
     for (const q of [...this.open].sort(compareQuestions)) if (q.k !== 'header') {
+      if (q.back && !said.size && !reached.has(q) && !q.c.slice(0, -1).some(c => this.unsure(c))) {
+        this.problem('undecided', 'nothing decides what this call gives', q.at);
+        continue;
+      }
       const v = q.c.flatMap(c => missing(c));
       say([...new Set(v)], 'the types here', q.at);
     }

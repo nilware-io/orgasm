@@ -3,7 +3,7 @@
  *
  *   node tests/differential.ts --from 0 --count 1000 --out <folder> [--weak <form>]
  *
- * Programs of `typed` and accepted ones of `wild` are checked, read by the verifier, run by the
+ * Programs of `typed` and `passed`, and accepted ones of `wild` and `nested`, are checked, read by the verifier, run by the
  * interpreter, and printed as C++ into one file: one namespace for each program and one `main` that
  * runs them all. Two files are made. `plain.cpp` is what atto normally generates. In `checked.cpp`
  * every expression also asserts that C++ gives it the type that atto found; it is compiled with all
@@ -25,6 +25,7 @@ import { run, Unfinished } from '../src/run.ts';
 import { call, Forms, functions, scalar } from '../src/cpp.ts';
 import { isFraction, isWhole, type Exact } from '../src/number.ts';
 import { typed, wild } from './random.ts';
+import { nested, passed } from './closures.ts';
 import { verify } from './verify.ts';
 
 const WARN = ['-Werror', '-Wall', '-Wextra', '-Wconversion', '-Wsign-conversion', '-Wfloat-conversion', '-Wdouble-promotion', '-Wold-style-cast', '-Wshadow',
@@ -64,12 +65,12 @@ export function batch(from: number, count: number, weak?: string): Batch {
   const b: Batch = { programs: 0, accepted: 0, left: 0, lines: 0, stopped: 0, instances: 0, wrongTypes: [], expected: '', plain: '', checked: '' };
   const plain: string[] = [], checked: string[] = [], calls: string[] = [], expected: string[] = [];
   const forms = weak ? WEAK[weak]() : undefined;
-  for (let seed = from; seed < from + count; seed++) for (const kind of ['t', 'w']) {
-    const source = kind === 't' ? typed(seed) : { text: wild(seed), types: new Map<string, string>() };
+  for (let seed = from; seed < from + count; seed++) for (const kind of ['t', 'w', 'p', 'n']) {
+    const source = kind === 't' ? typed(seed) : kind === 'p' ? passed(seed) : { text: kind === 'w' ? wild(seed) : nested(seed), types: new Map<string, string>() };
     const name = `${kind}${seed}`, c = check(parse(source.text.replace('unit demo', `unit ${name}`)));
     b.programs++;
     if (c.errors.length || !c.main) {
-      if (kind === 't') b.wrongTypes.push(`${name}: a correct program was refused: ${c.errors[0].text}`);
+      if (kind === 't' || kind === 'p') b.wrongTypes.push(`${name}: a correct program was refused: ${c.errors[0].text}`);
       continue;
     }
     b.wrongTypes.push(...verify(c).map(w => `${name}: ${w}`));

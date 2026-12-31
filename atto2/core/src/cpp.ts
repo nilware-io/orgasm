@@ -22,7 +22,7 @@
  *
  * Names
  * =====
- * A name of the person gets the ending `_v`, a unit `u_` in front, an instance of a function `_i1`, of a
+ * A name of the person gets the ending `_v`, a unit `atto_unit_` in front (`u_int` is a type of system headers), an instance of a function `_i1`, of a
  * lambda `_c1`, a struct `_t1`. So no atto name can meet a word, a macro or a library name of C++, and
  * no two kinds of names can meet each other.
  *
@@ -37,6 +37,7 @@ import type { Expr, Lambda, Local, Stmt } from './syntax.ts';
 const SCALAR: Record<string, string> = { f32: 'float', f64: 'double', bool: 'bool', void: 'void' };
 const NAMED: Record<string, string> = { '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', '%': 'rem' };
 
+const space = (unit: string): string => unit.split('/').map(p => 'atto_unit_' + p).join('::');
 export const scalar = (t: string): string => SCALAR[t] ?? `std::${t[0] === 'u' ? 'u' : ''}int${bits(t)}_t`;
 
 export class Forms {
@@ -146,7 +147,7 @@ class Generator {
     this.forms = forms;
     this.checked = checked;
     this.effects = new Effects(c);
-    this.space = c.unit.name.split('/').map(p => 'u_' + p).join('::');
+    this.space = space(c.unit.name);
   }
   lambdaName(l: { id: string }): string { return l.id.replace('#', '_l'); }
   name(i: Instance): string { return i.fn ? `${i.fn.name}_i${i.no}` : `${this.lambdaName(i.lambda!)}_c${i.no}`; }
@@ -324,7 +325,7 @@ export function functions(c: Checked, o: Options = {}): string {
 }
 
 export function call(c: Checked): string {
-  const main = `::${c.unit.name.split('/').map(p => 'u_' + p).join('::')}::main_i1()`;
+  const main = `::${space(c.unit.name)}::main_i1()`;
   return c.main!.result.head === 'void' ? `${main};` : `static_cast<void>(${main});`;
 }
 

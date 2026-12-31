@@ -7,8 +7,11 @@
  *   search    small programs without functions: the checker against a search through all types
  *   damage    a correct program with one thing broken is refused, at the broken line and only there
  *   loosen    a conversion taken away from a correct program: refused, or right by the verifier
- *   passes    a lambda has the same types where its caller reads it and as an instance of its own, and
- *             no type of an accepted program is open
+ *   rings     lambdas or functions that all get each other: another order of their lines and other names give the same types and
+ *             results, a program is accepted if each of its uses alone is, and only then;
+ *             and the same report in every inner order
+ *   passes    a lambda has the same types where its caller reads it and as an instance of its own, with and
+ *             without the shortcut for calls, and no type of an accepted program is open
  */
 import { pathToFileURL } from 'node:url';
 import { parse } from '../src/syntax.ts';
@@ -18,6 +21,8 @@ import { fits, isNumber, isWhole, readNumber } from '../src/number.ts';
 import { Random, Solver } from '../src/solve.ts';
 import { format } from '../src/print.ts';
 import { rounds, typed, wild, NUMBERS } from './random.ts';
+import { nested, passed, ring, ringText } from './closures.ts';
+import { run, Unfinished } from '../src/run.ts';
 import { verify } from './verify.ts';
 import { HEAD } from './helpers.ts';
 
@@ -43,7 +48,7 @@ export function content(c: Checked): string {
 
 export function order(from: number, count: number, shuffles = 20): Tally {
   const t = tally();
-  for (let seed = from; seed < from + count; seed++) for (const text of [wild(seed), ...seed % 4 ? [] : [typed(seed).text]]) {
+  for (let seed = from; seed < from + count; seed++) for (const text of [wild(seed), rounds(seed), ...seed % 4 ? [] : [typed(seed).text, passed(seed).text, nested(seed)]]) {
     const first = check(parse(text)), want = content(first);
     t.add('programs');
     t.add('functions', first.functions.length);
@@ -51,6 +56,7 @@ export function order(from: number, count: number, shuffles = 20): Tally {
     t.add('programs accepted', first.errors.length ? 0 : 1);
     t.add('errors', first.errors.length);
     t.add('most looks', Math.max(0, first.looks - (t.counts['most looks'] ?? 0)));
+    if (first.looks > 300_000) t.fail(`seed ${seed}: ${first.looks} looks\n${text}`);
     for (let i = 1; i <= shuffles; i++) {
       const unit = parse(text);
       new Random(seed * 100 + i).shuffle(unit.fns);
@@ -66,7 +72,7 @@ export function order(from: number, count: number, shuffles = 20): Tally {
 export function needs(from: number, count: number, tries = 6): Tally {
   const t = tally();
   for (let seed = from; seed < from + count; seed++) {
-    const text = seed % 3 ? wild(seed) : typed(seed).text, base = check(parse(text)), r = new Random(seed);
+    const text = seed % 8 === 7 ? passed(seed).text : seed % 3 ? wild(seed) : typed(seed).text, base = check(parse(text)), r = new Random(seed);
     for (const info of base.functions) {
       const g = info.fn;
       if (info.bad || info.closed || g.name === 'main') continue;
@@ -102,12 +108,18 @@ export function needs(from: number, count: number, tries = 6): Tally {
         t.add('comparisons');
         if ([g.name, ...below].some(n => reached(base, n).has(n))) t.add('in or above a function that calls itself');
         if (list !== 'refused') t.add('of these possible');
+        const numbers = mine.filter(e => e.code === 'no-fit' && !e.node.startsWith('probe#'));
+        const called = mine.length && mine.every(e => e.late) || numbers.length ? withoutUncalled(() => check(parse(text + use))).errors.filter(e => /^probe#/.test(e.trail[0] ?? e.node)) : [];
         if (mine.length && mine.every(e => e.late)) {
           const headers = base.functions.filter(f => f.header).map(f => f.fn.name + '#');
-          const left = withoutUncalled(() => check(parse(text + use))).errors.filter(e => /^probe#/.test(e.trail[0] ?? e.node));
-          if (!left.length) t.add('not in the list, lambda that is never called');
-          else if (left.every(e => [e.node, ...e.trail].some(n => headers.some(h => n.startsWith(h))))) t.add('not in the list, whole header');
-          else t.fail(`seed ${seed}: ${g.name}(${args.join(', ')}) not in the list: ${left[0].text}\n${text}`);
+          if (!called.length) t.add('not in the list, lambda that is never called');
+          else if (called.every(e => [e.node, ...e.trail].some(n => headers.some(h => n.startsWith(h))))) t.add('not in the list, whole header');
+          else t.fail(`seed ${seed}: ${g.name}(${args.join(', ')}) not in the list: ${called[0].text}\n${text}`);
+        }
+        for (const e of numbers) if (called.some(x => x.node === e.node && x.text === e.text)) {
+          const value = e.text.split(' ')[0];
+          t.add('refused for a number');
+          if (!info.needs.some(n => n.numbers.includes(value) || n.text.split(/[^\w.+/-]+/).includes(value))) t.fail(`seed ${seed}: ${g.name}(${args.join(', ')}) is refused for ${value}, not in ${info.needs.map(n => n.text).join('; ')}\n${text}`);
         }
         if (list !== direct) t.fail(`seed ${seed}: ${g.name}(${args.join(', ')}) needs ${info.needs.map(n => n.text).join('; ')}\n  list: ${list}\n  body: ${direct} ${body.errors[0]?.text ?? ''}\n${text}`);
       }
@@ -251,53 +263,106 @@ export function loosen(from: number, count: number): Tally {
   return t;
 }
 
-/** Every place of a lambda body as the solver of its caller saw it, against the instance made from the call. */
+export function rings(from: number, count: number): Tally {
+  const t = tally();
+  /** What a person sees of a program: the types and results of its uses, or that it is refused. */
+  const seen = (text: string): string => {
+    const c = check(parse(text));
+    if (c.unit.errors.length) throw new Error(`${text}\n${c.unit.errors[0].text}`);
+    if (c.errors.length) return 'refused';
+    const types = [...c.main!.types].flatMap(([id, x]) => /^r\d$/.test(String((c.places.get(id) as { name?: string }).name)) && (c.places.get(id) as { k?: string }).k === 'let' ? [typeText(x)] : []);
+    try {
+      const r = run(c, { steps: 20_000, depth: 400 });
+      return `${types.join()} ${r.lines.join()} ${r.stopped ? 'stopped' : ''}`;
+    } catch (e) {
+      if (!(e instanceof Unfinished)) throw e;
+      return `${types.join()} too long`;
+    }
+  };
+  for (let seed = from; seed < from + count; seed++) {
+    const g = ring(seed), named = seed % 3 === 0, first = seen(ringText(g, { named })), same = (what: string, text: string) => {
+      t.add('comparisons');
+      const now = seen(text);
+      if (now !== first) t.fail(`seed ${seed}, ${what}: ${first} and ${now}\n${ringText(g, { named })}\n${text}`);
+    };
+    t.add('programs');
+    if (first !== 'refused') t.add('accepted');
+    const text = ringText(g, { named }), report = content(check(parse(text)));
+    for (let i = 1; i <= 3; i++) if (content(check(parse(text), { seed: seed * 3 + i })) !== report) t.fail(`seed ${seed}, shuffle ${i}: another report\n${text}`);
+    if (g.names.length > 1) {
+      const order = g.names.map((_, i) => i);
+      same('the other way round', ringText(g, { named, order: [...order].reverse() }));
+      same('other names', ringText(g, { named, rename: ['zz', 'm', 'aa'] }));
+      if (g.names.length > 2) same('the second one first', ringText(g, { named, order: [1, 0, 2] }));
+    }
+    if (g.uses.length < 2) continue;
+    t.add('comparisons');
+    const alone = g.uses.map((_, i) => seen(ringText(g, { named, uses: [i] })));
+    if (alone.includes('refused') !== (first === 'refused')) t.fail(`seed ${seed}, each use alone: ${first} and ${alone.join(' | ')}\n${ringText(g, { named })}`);
+  }
+  return t;
+}
+
+/**
+ * Every instance is read again without the shortcut, with the bodies of its calls in place. Each place must have the type that the
+ * instance has, and each place of a called lambda the type that the instance of that call has. Reading in place is stricter for
+ * numbers given to lambdas that call each other: they get their default sooner. Those instances are counted.
+ */
 export function passes(from: number, count: number): Tally {
-  const t = tally(), { solve } = Checker.prototype, { expr } = Solver.prototype;
-  let seen: { s: Solver; trail: string[]; id: string; c: number }[] = [];
-  let last = '';
-  const all: { i: Instance; trail: string[]; id: string; type: string }[] = [];
+  const t = tally(), { expr } = Solver.prototype;
+  let seen: { trail: string[]; id: string; c: number }[] = [];
   Solver.prototype.expr = function (e, env, value) {
     const c = expr.call(this, e, env, value);
-    if (env.trail.length) seen.push({ s: this, trail: env.trail, id: e.id, c });
+    if (this.slow) seen.push({ trail: env.trail, id: e.id, c });
     return c;
   };
-  Checker.prototype.solve = function (i) {
-    seen = [];
-    solve.call(this, i);
-    if (!i.problems.length) for (const { s, trail, id, c } of seen) all.push({ i, trail, id, type: s.type(c).key });
-  };
   try {
-    for (let seed = from; seed < from + count; seed++) for (const text of [rounds(seed), wild(seed)]) {
-      all.length = 0;
-      const c = check(parse(text));
+    for (let seed = from; seed < from + count; seed++) for (const text of [rounds(seed), wild(seed), ...seed % 4 ? [] : [passed(seed).text, nested(seed)]]) {
+      const checker = new Checker(parse(text)), c = checker.run();
       t.add('programs');
       if (c.errors.length) continue;
       t.add('accepted');
       const open = c.instances.find(i => [i.result, ...i.args, ...i.types.values()].some(x => /(^|[(<,])_/.test(x.key)));
       if (open) t.fail(`seed ${seed}: an accepted program has a type that nothing decides, in ${open.key}\n${text}`);
-      for (const { i, trail, id, type } of all) {
-        const to = trail.reduce<Instance | undefined>((at, node) => {
-          const next = at?.calls.get(node);
-          return next && !next.print ? next.to : undefined;
-        }, i);
-        if (!to?.lambda) continue;
-        t.add('places compared');
-        if (to.types.get(id)?.key === type) continue;
-        if (last !== text) t.add('programs that differ');
-        last = text;
-        t.fail(`seed ${seed}: ${[...trail, id].join(' > ')} is ${type} for the caller and ${to.types.get(id)?.key} by itself\n${text}`);
+      let differs = false;
+      for (const i of c.instances) {
+        const s = new Solver(checker);
+        s.slow = true;
+        s.limit = 5000;
+        seen = [];
+        checker.read(s, i);
+        if (s.over) {
+          t.add('instances too long to read in place');
+          continue;
+        }
+        s.verdict();
+        s.undecided([]);
+        if (s.problems.length) {
+          t.add('instances refused if read in place');
+          continue;
+        }
+        for (const { trail, id, c } of seen) {
+          const to = trail.reduce<Instance | undefined>((at, node) => {
+            const next = at?.calls.get(node);
+            return next && !next.print ? next.to : undefined;
+          }, i);
+          if (!to || !to.lambda && trail.length) continue;
+          t.add(trail.length ? 'places compared, in called lambdas' : 'places compared');
+          if (to.types.get(id)?.key === s.type(c).key) continue;
+          differs = true;
+          t.fail(`seed ${seed}: ${[...trail, id].join(' > ')} is ${s.type(c).key} for the caller and ${to.types.get(id)?.key} by itself\n${text}`);
+        }
       }
+      if (differs) t.add('programs that differ');
     }
   } finally {
     Solver.prototype.expr = expr;
-    Checker.prototype.solve = solve;
   }
   return t;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const all: Record<string, (from: number, count: number) => Tally> = { order, needs, search, damage, loosen, passes };
+  const all: Record<string, (from: number, count: number) => Tally> = { order, needs, search, damage, loosen, passes, rings };
   const [, , name, from, count] = process.argv, time = performance.now();
   const result = all[name](Number(from), Number(count));
   result.failures.forEach(f => console.log(f + '\n'));
