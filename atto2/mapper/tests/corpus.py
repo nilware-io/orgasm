@@ -65,7 +65,7 @@ def run_job(atto, job, timeout, keep):
     command = [atto, 'check-laws', job['file'], '--json', '--unit', os.path.basename(job['file'])]
     if keep:
         name = job['file'].strip('/').replace('/', '_')
-        command += ['--gen', os.path.join(keep, name), '--atto', os.path.join(keep, name + '.atto')]
+        command += ['--gen', os.path.join(keep, name), '--atto', os.path.join(keep, name + '.kernel')]
     try:
         done = subprocess.run(command + ['--'] + job['flags'], cwd=job['cwd'], capture_output=True, text=True,
                               errors='replace', timeout=timeout)

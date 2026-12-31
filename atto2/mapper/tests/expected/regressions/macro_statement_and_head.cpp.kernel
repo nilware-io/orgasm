@@ -1,0 +1,29 @@
+atto kernel 2
+unit macro_statement_and_head.cpp
+
+decl bool check(bool)
+pp #define CHECKED_IF(x) check(x); if (x)
+pp #define CHECKED_ELSE(x) check(x); if (x) {} else
+pp #define TRY_IT if (true)
+pp #define OR_ELSE else
+fn bool f(bool a)
+  mac+ CHECKED_IF(a)
+    return true
+  mac~ CHECKED_ELSE(a)
+    return false
+
+  raw CHECKED_IF(a) { check(a); } else { check(!a); }
+  raw TRY_IT { check(a); } OR_ELSE { check(!a); }
+  let char selector = 0b1000'0000
+  note< // NOLINT
+  return selector
+fn int comments_around_else(int x)
+  if~ (x)
+    do x++
+    note< // same line
+  elif~ (x > 1 // inside
+  | )
+    note // before
+    do x--
+  note // last
+  return x

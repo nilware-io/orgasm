@@ -18,7 +18,7 @@ void take_text(const char*);
 void put(int); void put(double); void put(const std::string&);
 short narrow(float);
 
-// The examples of docs/strict.md, section 4
+// The examples of resolve/STRICT_RULE.md, section 4
 float average(const std::vector<float>& v) { /*?*/float sum = 0; for (size_t i = 0; i < v.size(); ++i) sum += v[i]; return sum / v.size(); }
 int depth_of(const std::string& t) { /*?*/int depth = -1; depth = atol(t.c_str()); return depth; }
 void lengths(const std::string& s) { /*?*/int m = s.size(); take_int(m); /*?*/int open = s.size(); (void)open; }

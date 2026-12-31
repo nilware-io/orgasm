@@ -1,5 +1,5 @@
 #pragma once
-// Strict text (docs/strict.md): the places where an expression of the text meets the type that is wanted there, and
+// Strict text (resolve/STRICT_RULE.md): the places where an expression of the text meets the type that is wanted there, and
 // whether C++ converts silently. Works on complete and on half-typed programs; what depends on a hole is not decided.
 #include "engine.h"
 #include <map>

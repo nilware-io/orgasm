@@ -15,6 +15,7 @@ target_include_directories(atto_kernel PUBLIC src)
 target_compile_options(atto_kernel PRIVATE -Wall -Wextra)
 
 add_executable(atto src/main.cpp)
+set_target_properties(atto PROPERTIES OUTPUT_NAME atto-kernel)
 target_link_libraries(atto PRIVATE atto_kernel)
 target_compile_options(atto PRIVATE -Wall -Wextra)
 

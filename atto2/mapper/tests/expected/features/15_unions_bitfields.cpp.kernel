@@ -1,0 +1,27 @@
+atto kernel 2
+unit 15_unions_bitfields.cpp
+
+type union U
+  var int i
+  var float f
+  type struct
+    var short lo, hi
+  tail s
+type struct Bits
+  var unsigned a : 3
+  var unsigned : 0
+  var unsigned b : 5 = 2
+  type union
+    var int x
+    var char y
+type enum class Color : unsigned char
+  val Red
+  val Green = 4
+type struct alignas(16) Al
+  var char c
+fn int f()
+  let U u{.f = 1.0f}
+  let Bits b{}
+  do b.a = 5
+  do b.x = 0x10
+  return u.i + b.a + b.y + static_cast<int>(Color::Green)

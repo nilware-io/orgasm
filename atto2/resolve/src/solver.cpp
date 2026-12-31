@@ -1191,7 +1191,7 @@ struct Collector {
         if (!o.empty()) holes[h].options.push_back(o);
     }
 
-    // ─── Strict text (docs/strict.md, 6.1) ───
+    // ─── Strict text (resolve/STRICT_RULE.md, 6.1) ───
     // A declaration, an argument or a return without a marker says the type exactly. An operator does not: a class can have it
     // too (`soft`), unless an index shows that it is a number. A marker only says that something converts.
 

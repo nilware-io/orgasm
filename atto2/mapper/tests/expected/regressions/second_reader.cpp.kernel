@@ -1,0 +1,23 @@
+atto kernel 2
+unit second_reader.cpp
+
+include <cstdio>
+type struct node
+  var int v
+fn int cost(node* p)
+  return p->v
+fn int one(node* p)
+  let int a = p ? cost(p) : 0
+  return a
+note< // wire $q cost(p) ; let int a = p ? $q : 0
+fn int two(node* p)
+  let auto q = cost(p)
+  let int a = p ? q : 0
+  if~ (p)
+    do a += q
+  return a
+note< // second reader connected
+fn int main()
+  do std::printf("one %d\n", one(nullptr))
+  do std::fflush(stdout)
+  do std::printf("two %d\n", two(nullptr))

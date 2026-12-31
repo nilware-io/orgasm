@@ -1,0 +1,14 @@
+atto core 1
+unit examples/same
+
+fn same(x)
+  return x == 3
+
+fn main()
+  let int count = 3
+  let option<int> maybe = some(3)
+  let option<int> nothing = none
+  do print(same(count))
+  do print(same(2.0))
+  do print(same(maybe))
+  do print(same(nothing))

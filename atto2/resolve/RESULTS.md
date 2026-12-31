@@ -1,5 +1,7 @@
 # Results of the resolve prototype
 
+**The solver is retired.** atto is now a language with its own checker (`../docs/language.md`). These results are the reason, and are kept as they were.
+
 The claim under test: *on real C++, a solver that refuses to guess fills most of the holes that matter, and does not fill one
 wrongly.* **It does not hold.** On code that the rules had not seen, 38.5 of 1,000 applied answers compile and change an overload
 or a value (the limit is 1), and 34.1% of the holes that `auto` cannot fill are filled (the limit is half).
@@ -9,7 +11,7 @@ functions that call themselves the solver could read the erased signature. That 
 The harm in run 1 is inflated by parameters of exported functions, which the design wants written; both numbers are now
 given. (c) Without these parameters own code passes one criterion that it fails with them.
 
-Every number was measured with this program, 12 processes at a time, Clang 23.1.8, C++20. Terms are those of `../docs/design.md`, section C.
+Every number was measured with this program, 12 processes at a time, Clang 23.1.8, C++20. Terms are those of `DESIGN.md`, section C.
 
 `STRICT.md` repeats these runs on text in which every silent C++ conversion is marked.
 

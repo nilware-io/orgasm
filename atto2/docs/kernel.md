@@ -1,8 +1,11 @@
-# The atto 2 kernel format
+# The kernel: C++ line by line
+
+**This is not the atto language.** That one is defined in `language.md`; its text is not C++, and its files begin with `atto core`. A kernel file ends in `.kernel` and begins with `atto kernel 2`; the program is `atto-kernel`. The kernel is
+the form in which the importer reads C++, and the form on which its tests run. It maps 1:1 to C++; atto does not. Where this file speaks of a *surface* or of `put`
+(1.3, 1.5, 1.6, 12.3), it means parts of an older design that are given up; the rules there still describe what the program does.
 
 The kernel is C++20 written one construct per line. This file defines it completely: the file, every line kind, what
-the importer (C++ to kernel) must produce and what the generator (kernel to C++) must print. The surface forms of
-`design.md` (holes, wires, grabs, `meta`) are not kernel; they reduce to it.
+the importer (C++ to kernel) must produce and what the generator (kernel to C++) must print.
 
 **State.** Implemented in `atto2/mapper`: import, generate, format, check. The measured results are in section 13 and in
 `mapper/RESULTS.md`. Every vector of section 15 is run as a test. Ids (1.5) are read and printed; carrying them over an edit is not
@@ -16,7 +19,7 @@ tokens. *Frame* = a line that can have children. *Statement line* = a line whose
 ### 1.1 Physical form
 
 ```
-file   = "atto 2" LF "unit " path LF LF { line | blank }
+file   = "atto kernel 2" LF "unit " path LF LF { line | blank }
 line   = indent kind [flag] ["@" id] [" " text] LF { indent cont LF }
 indent = two spaces per level
 flag   = "~" | "+" | "," | "<"
@@ -46,7 +49,7 @@ In `pp` and `include` text, `| ` stands for a line splice (section 7).
 ### 1.3 White space inside text
 
 - White space between two tokens on one source line is kept as it is, with tabs turned into spaces.
-- Two texts are **equal by tokens** if they differ only in white space between tokens and in `| ` line ends. `atto fmt`
+- Two texts are **equal by tokens** if they differ only in white space between tokens and in `| ` line ends. `atto-kernel fmt`
   never changes text. `put` treats a line whose text is equal by tokens as unchanged, so an external formatter does not
   disturb the atto file.
 
@@ -364,7 +367,7 @@ its own `;` and with `|=` for every line end. The importer uses it for:
 
 The last one finds text that is legal but means something else. `do T(x)`, where `T` is a type, generates `T(x);`,
 which C++ reads as a declaration of `x`: "line 7: written `do T(x)`, C++ reads `let T(x)`". It also finds two statements
-in one text, and a wrong kind word. `atto check --fix` writes C++'s reading.
+in one text, and a wrong kind word. `atto-kernel check --fix` writes C++'s reading.
 
 ### 12.3 Formatting the C++ for people
 

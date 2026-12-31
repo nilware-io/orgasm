@@ -1,0 +1,14 @@
+atto kernel 2
+unit 21_comments.cpp
+
+note // plain comment
+var int a
+note< // trailing
+note /// doc comment for f
+note /// \param x the input
+fn int f(int x)
+  note /* inside body */
+  return x
+  note< // why
+note /** block doc */
+var int b

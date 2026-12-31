@@ -1,0 +1,12 @@
+atto kernel 2
+unit declaration_or_call.cpp
+
+type struct T
+  fn T()
+  fn T(int)
+fn void f(int y)
+  let T(x)
+  let int b = 2
+  do b * b
+fn template <int b> void g()
+  do b * b

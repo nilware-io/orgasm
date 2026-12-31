@@ -23,7 +23,7 @@ static void check_tokens(const std::string& source, const std::vector<std::strin
     check(found == wanted, "tokens of " + source + ": " + shown);
 }
 
-static std::string file(const std::string& body) { return "atto 2\nunit a.cpp\n\n" + body; }
+static std::string file(const std::string& body) { return "atto kernel 2\nunit a.cpp\n\n" + body; }
 
 static void check_gen(const std::string& kernel, const std::string& cpp) {
     Unit unit = parse_unit(file(kernel));
