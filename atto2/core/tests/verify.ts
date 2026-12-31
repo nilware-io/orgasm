@@ -5,14 +5,14 @@
  */
 import { fits, isNumber, isWhole } from '../src/number.ts';
 import type { Checked, Instance } from '../src/check.ts';
-import type { Type } from '../src/solve.ts';
+import { makeType, type Type } from '../src/solve.ts';
 import { ALIAS, type Expr, type Stmt, type TypeText } from '../src/syntax.ts';
 
 export function verify(c: Checked): string[] {
   const wrong: string[] = [];
   for (const i of c.instances) {
     const fail = (id: string, text: string) => { wrong.push(`${i.key} ${id}: ${text}`); };
-    const T = (id: string): Type => i.types.get(id) ?? (fail(id, 'no type'), { head: '?', of: [], key: '?' });
+    const T = (id: string): Type => i.types.get(id) ?? (fail(id, 'no type'), makeType('?'));
     const same = (id: string, a: Type, b: Type) => { if (a.key !== b.key) fail(id, `${a.key} is not ${b.key}`); };
     const has = (id: string, t: Type, head: string) => { if (t.head !== head) fail(id, `${t.key} is not ${head}`); };
     const written = (t: TypeText, x: Type, id: string): void => {

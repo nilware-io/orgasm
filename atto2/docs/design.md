@@ -40,13 +40,14 @@ read real C++, including comments and macros. It says nothing about understandin
 conversion marked it was safe but filled no more, and one forgotten marker beside an open type could change the program unseen. **The reason was C++**: it converts at almost every use, so a use shows what a type can become and not what it is.
 In atto nothing converts silently, so that reason is gone. This is why the own checker may do what the solver could not.
 
-**The first core** [built]. 11,645 random programs gave the same results in the interpreter and in six C++ builds, wasm included. In 500,000 shuffles the order never changed a type. What a function is said to need agreed with the real check
-in 192,540 comparisons, also for functions that call themselves; in 925 of them the use was rightly refused, but the list did not say why. Building it corrected nine points of the rules, `language.md` 13.1. The core has only numbers,
+**The first core** [built]. 11,594 random programs gave the same results in the interpreter and in six C++ builds, wasm included. 132,000 shuffles of the order found no difference; that is a test and no proof. What a function is said to need agreed with the real
+check in 39,882 comparisons, also for functions that call themselves; in 4,437 of them the use was rightly refused, but the list did not say why. Building it corrected nine points of the rules, `language.md` 13.1. The core has only numbers,
 `bool`, small options and functions.
 
-**Two outside checks** [built]. One attacked the core with a program generator of its own, the other read the design and wrote 25 real functions in atto by hand. They found seven faults and several limits in the
-core, and several gaps in the design. All faults were real; three of them made programs run differently as C++. They are repaired and have tests, except for a rare rest of one, which gave no wrong program. `language.md` 13.4 has
-the list, 13.2 the rest.
+**Four outside checks** [built]. One attacked the core with a program generator of its own, the other read the design and wrote 25 real functions in atto by hand. They found seven faults and several limits in the
+core, and several gaps in the design. All faults were real; three of them made programs run differently as C++. They are repaired and have tests. **A second check attacked the repairs and found nine more faults**, some of them serious: a program could
+print another number than the rules give, and checking a small program could go on without end. These are repaired too, `language.md` 13.4. **A third check attacked those repairs**: the order of lines, names or a second use could decide whether a program with lambdas that call each other was accepted.
+This is repaired with a simpler rule. Nobody else has looked at the third repairs.
 
 **Templates** [counted]. In template-heavy libraries a third of the converting places convert differently in different uses; in ordinary code 6 of 82. Such a template cannot become one atto function with its conversions
 written down, and is imported as one function for each use.
@@ -159,7 +160,7 @@ solver in `resolve/`, 5,032 lines, are the comparison for L.
 | # | Content | Size | Useful by itself | Done when |
 |---|---|:-:|---|---|
 | 0 | mapper, resolve, two prototypes of the new rules | | told us what to drop | **done** |
-| 1 | **the first core**: parser, checker, interpreter, C++ generator, `check run build fmt show`, random programs | M | a small language that runs on desktop and web | the six gates of `language.md` 11.9. **Built. Attacked once from outside and repaired; a second, short attack on the repairs is open** |
+| 1 | **the first core**: parser, checker, interpreter, C++ generator, `check run build fmt show`, random programs | M | a small language that runs on desktop and web | the six gates of `language.md` 11.9. **Built. Attacked three times from outside and repaired three times; a look at the third repairs is open, and with it gate 6** |
 | 2 | **read-only view of the core** in halugraph: expand in place, subgraph, needs at the port, choice of a use, conversion beads, errors on wires | M | generic functions can be seen and understood | the worked examples are drawn right; a person who did not write them can say what `x` needs |
 | 3 | **data**: strings, characters, records, enums and `match`, lists, options, bits, globals, loops, `change take copy` | L + M | real programs without libraries | random programs for each; the 25 functions of the outside check again, this time run |
 | 4 | **libraries**: interfaces and bindings, `grab`, shared ownership, cases, open operators, written `needs` with two types, `part` | L | the audio example on desktop and web | the example runs on both |
@@ -212,15 +213,15 @@ tests, so tests add roughly half again. These are estimates added up; the real n
 
 1. **The size of an own language.** Every feature of C++20 is ours to define, and this is where such projects end. Against it: a core that is useful alone, one feature at a time, and points where the plan can stop.
 2. **Data, references and destruction may not fit the simple rules.** Everything that ran so far has only numbers and functions, or toys. Step 3 is the real test.
-3. **Rule and test come from the same head.** Core, rules and random programs were written together, and their own tests showed no fault. The first attack from outside then found seven in a short time. So every later step needs one too,
-   before anything is built on it, and the repairs of the first attack need a second look.
+3. **Rule and test come from the same head.** Core, rules and random programs were written together, and their own tests showed no fault. The first attack from outside then found seven in a short time, the second found nine in the repairs, and the third found faults in those repairs again. So every later step needs one too,
+   before anything is built on it, and repairs need one as much as new code.
 4. **What a function needs can become unreadable.** In 2,000 random core programs 90% of the 5,095 generic functions need at most three things, and the longest list has 9 [built]. Real ones were not measured. With choice by type the list gets conditions.
 5. **A far use changes a type**, and with it where a number overflows. The view shows it; it does not prevent it.
 6. **Interfaces are promises written by people.** Too loose, and the error appears in generated C++; too strict, and good programs are refused. They age with the library. Every entry needs a test that compiles it.
 7. **Imported code gets noisy.** 11 marks for 1,000 tokens in `src` is an estimate; dense small functions grew from 382 to 674 tokens [ran]. Code that works on bytes will be hard to read.
 8. **Import can change behaviour** where C++ leaves the order open or the result undefined. The first is listed. The second is found only by the project's own tests.
 9. **There is no way back.** Whoever imports a project leaves its C++ behind. For code that others keep changing, a foreign interface is the better choice.
-10. **Limits against programs whose types never end** can refuse a valid program.
+10. **Limits against programs whose types never end** can refuse a valid program. They count depth and work and were chosen, not measured, `language.md` 11.4.
 11. **It may still not feel like atto.** Only the test in section 5 can tell.
 
 ## 11. What was removed from this file

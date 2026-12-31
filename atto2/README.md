@@ -35,10 +35,11 @@ let add = ${ x -> ${ y -> x + y } }      lambdas are generic too: add(1)(2), add
 - **The mapper works.** All 2,620 files that Clang accepts, from 19 code bases, keep every token on the way to the line form and back; 2,619 also give the same lines again.
   0.96% of the tokens stay closed. It keeps C++ and does not understand it: types, copies and destruction are still missing for an import into the language.
 - **The solver for C++ failed** and is not continued: 38.5 of 1,000 filled-in types changed the program (the limit was 1).
-- **The first core works.** 11,645 random programs give the same results in its interpreter and in six C++ builds with Clang, g++ and wasm. The order of functions never changed a type in 500,000 shuffles.
+- **The first core works.** 11,594 random programs give the same results in its interpreter and in six C++ builds with Clang, g++ and wasm. 132,000 shuffles of functions and steps found no program whose types depend on the order.
   Building it corrected nine points of the language, and found a fault in g++ 15 that the generated code now avoids. `docs/language.md` 13 has the numbers and what they do not show.
-- **It was attacked from outside once**, by a test that shares nothing with the core. That found seven faults and several limits. They are repaired and have tests, except for a rare rest of one, `docs/language.md` 13.2 and 13.4. A second look at the repairs is open.
-- **Open in the core:** for two kinds of functions the list of needs is incomplete.
+- **It was attacked from outside three times**, by programs that share nothing with the core. Each attack found faults in the repairs of the one before. The third found that the order of two lines, the names of functions or a second use could decide
+  whether a program with lambdas that call each other was accepted. All that was found is repaired and has tests, or is named as open, `docs/language.md` 13.4. **Nobody else has looked at the third repairs, so the last gate of the core is not closed.**
+- **Open in the core:** the list of needs is incomplete for two kinds of functions, `<T>` has two gaps, and refusing a program without an end can take 26 seconds. A lone number in recursion is an `int` or a `float`; beside another type it needs a written one.
 - **On paper only:** data, sharing, globals, bits (`docs/language.md` 8). **Only an idea:** classes, exceptions, coroutines, `const`, lists of types.
 - **Five questions for the owner** are in `docs/design.md` 12.
 - **Not built:** strings, lists, records and everything else beyond the core, the importer into the language, the interfaces of libraries, the view, editing.

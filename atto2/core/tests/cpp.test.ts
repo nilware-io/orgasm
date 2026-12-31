@@ -69,6 +69,24 @@ for (const file of readdirSync(PROGRAMS).sort()) test(`programs/${file}`, { skip
   }
 });
 
+/** `u_int`, `u_char` and others are types of system headers, so `u_` in front was not enough. */
+test('units may have the name of any word of C++', { skip: !tools.length && 'no C++ compiler' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'atto-core-'));
+  try {
+    for (const name of ['int', 'char', 'long/short', 'short', 'std', 'atto', 'main']) {
+      const c = check(parse(`atto core 1\nunit ${name}\n\nfn main()\n  let f = \${ $0 + 1 }\n  do print(f(1))\n`));
+      writeFileSync(join(dir, 'a.cpp'), `#include <sys/types.h>\n${program(c)}`);
+      for (const tool of tools) {
+        const made = spawnSync(tool, ['-std=c++20', '-ffp-contract=off', '-w', '-I', RT, join(dir, 'a.cpp'), '-o', join(dir, 'a')], { encoding: 'utf8' });
+        assert.equal(made.status, 0, `${name}: ${made.stderr}`);
+        assert.equal(spawnSync(join(dir, 'a'), [], { encoding: 'utf8' }).stdout, '2\n');
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const ENDLESS = {
   while: 'fn main()\n  var x = 1\n  while x != 0\n    x = x + 2\n  do print(7)\n',
   'while true': 'fn main()\n  var x = 1\n  while true\n    x = x + 2\n',

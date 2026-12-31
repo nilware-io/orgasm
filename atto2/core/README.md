@@ -49,13 +49,15 @@ clang++ -std=c++20 -O2 -I rt file.cpp
 
 ## Tests
 
-`npm test` runs 67 tests: the worked examples with hand-written results, errors with their places, a short run of each property, the programs in `tests/programs`, which try to break the generated C++, and
+`npm test` runs 92 tests: the worked examples with hand-written results, errors with their places, a short run of each property, the faults that attacks found (`tests/calls.test.ts`), the programs in `tests/programs`, which try to break the generated C++, and
 programs that never end, which must not go on in C++. The last two need `clang++` or `g++`, or `CLANG` and `GXX` in the environment, and are skipped without.
+
+`tests/random.ts` and `tests/closures.ts` write the random programs. The second has functions given to functions and lambdas that call each other, as the attacks did.
 
 The long runs:
 
 ```
-node tests/properties.ts order|needs|search|damage|loosen|passes <first seed> <count>
+node tests/properties.ts order|needs|search|damage|loosen|passes|rings <first seed> <count>
 node tests/differential.ts --from 0 --count 250 --out <folder>      EMXX=em++ adds wasm
 node tests/differential.ts --from 0 --count 250 --out <folder> --weak <form>
 node tests/fractions.ts 60000 <folder>
@@ -68,10 +70,11 @@ node tests/fractions.ts 60000 <folder>
 - **The list of needs is incomplete in two cases**: a function that calls itself with a whole written header, and a lambda that is never called. A wrong use is refused, but the list does not show why.
 - When two parameters must have the same type, the error names the places that brought the types, not the line that connects them.
 - If a parameter is a function and is called in a chain, the list of needs doubles with each level: every call could give another type. `show` writes the first 12. A use with real types does not double.
-- A lambda that calls itself at several places with values of different types can reach the step limit. That is an error, never a wrong result.
-- Everything is checked from nothing each time: 0.2 seconds for a made-up program of 1,000 functions, 1.8 seconds for 5,000, measured on one machine.
+- A program whose calls need more than 256 types inside each other, rings of more than 100 calls, more than 10,000 different calls or more than 400,000 steps is refused, also if its types would end somewhere. If it breaks two limits, the order of the functions can
+  decide which of the two errors it gets.
+- A lone number in recursion with other types is an `int` or a `float`, whatever stands outside: write a type or `1.0`, `../docs/language.md` 5.
+- `a == b` between a `<T>` and an open parameter that later becomes an `int` is not reported in the function, only at a use that does not fit.
+- Everything is checked from nothing each time: 0.4 seconds for a made-up program of 1,000 functions, measured on one machine. Refusing a program without an end can take 26 seconds.
 - An option can be compared and not opened. There are no strings, lists, records or libraries, and no view.
-- **The property `passes` still fails on rare lambdas that call themselves** (seeds 1600415, 1600647, 1601710, 1605439): the caller reads an inner number as another type than the instance has. The instance is what runs and
-  what is shown; `docs/language.md` 13.2.
 - At most 50 expressions or blocks inside each other and 1,000 operators in a row.
-- One attack from outside, repaired since. Nobody else has looked at the repairs.
+- Three attacks from outside, repaired since. Nobody else has looked at the third repairs.

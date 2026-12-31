@@ -110,7 +110,9 @@ average(10, count)                 T is int       2
 - **Each use decides.** Two calls with different types stand side by side. No caller can change a function, and no caller changes another caller.
 - A type name `<T>` is needed only to say that two things have the same type, to name a target, or to let the use decide a result: `fn T zero<T>()`.
 - **A written `<T>` stays any type** [built]. If the body would make it a real type, or one with another name, that is an error in the function, at the operator if there is one. So `a + (b - a) * t` with
-  `T a, T b, float t` is refused, and `(b - a) * to<T>(t)` is right. A parameter *without* a type may be narrowed by the body: nobody promised anything about it.
+  `T a, T b, float t` is refused, and `(b - a) * to<T>(t)` is right. So are `a < k` with an `int k`, `b < a` with `U b`, and `${ T y -> y + k }`, also if nobody calls that lambda. A parameter *without* a type
+  may be narrowed by the body: nobody promised anything about it. **One gap:** `a == b`, with an open `b` that a later `b == k` makes an `int`, is not seen as an error. It stands in the list of needs, and a use
+  that does not fit is refused.
 - **A person can restrict** with a type, `fn same(int x)`. Later also with abilities: `needs a < b` (section 9).
 
 **Lambdas are generic in the same way**, also when they are named, passed on and called with two types [ran]:
@@ -137,14 +139,51 @@ let seven = ${ _x -> 7 }                      fits where a lambda with one value
 
 **Functions that call themselves** use the same types in each round, and need no written result: `fact(n)` works for `int` and `u64` [built]. The same holds for several functions that
 call each other: together they have one set of types. It also holds when the function reaches itself through a lambda or as a value. **It cannot give itself to itself**: in `fn f(g, n)` the call
-`f(f, n - 1)` would make a type that contains itself. `g(g, n - 1)` is accepted.
+`f(f, n - 1)` would make a type that contains itself. `g(g, n - 1)` is accepted. **Nor can it give back or take a lambda that calls it**, for the same reason: `fn gcd(int a)` that returns
+`${ int b -> b == 0 ? a : gcd(b)(a % b) }` is refused, and the error says why. A lambda that gets itself can do it: `let gcd = ${ g, int a -> ${ int b -> b == 0 ? a : g(g, b)(a % b) } }`, called as `gcd(gcd, 12)(9)`.
 
-**A lambda that calls itself** through a parameter is different, because a lambda is read anew for each call: **each call has its own types** [built]. The types of the values are decided before the call. A
-number that stands there alone is an `int` or a `float`; it does not take the type that the outer call had. In `${ $1 <= 0 ? $2 : $0($0, $1 - 1, 200) }` the 200 is an `int`, and if `$2` came in as a `u8`, that is an error
-that asks for `to<u8>(200)`. The same text as a named function would use the `u8`.
+**A function whose result is only a number gives an `int` or a `float`** [built]: `fn h(a)` with `return 1` gives an `int`, and `k + h(true)` with an `s16 k` is refused. No parameter has a part in that number, so
+the function settles it, and not the use. To let the use decide, write `fn T h<T>(a)`; else write the type, `fn s16 h(a)`. A lambda `${ _a -> 1 }` is read anew for each call and does take the `s16`.
+
+**A lambda that calls itself** through a parameter is different, because a lambda is read anew for each call: **each call has its own types** [built]. This is the rule:
+
+> **Recursion** is a call that comes back to the body in which it stands. That is so in two cases: it calls the same thing with the same functions among its values; or the called body leads back here, and the call
+> gives the called thing to itself, as `g(f, g, n - 1)` does. Only functions count for this, never the types of numbers.
+>
+> The types of its values are finished first; a number there that nothing decides is an `int` or a `float`. If these are the types of the body it stands in, it *is* that body. Else it gives what it gives by
+> itself, and the body that calls it decides nothing in it.
+>
+> **Any other call** gives what it gives by itself, and its use decides the numbers that it leaves open.
+>
+> **Only the call and the body it stands in count**, never what stands further out or who called first.
+
+```
+let w = ${ f, i -> i <= 0 ? 1 : f(f, i - 1) }                       the inner call has the types of the body:
+let float a = w(w, n)                                                the 1 is a float in all rounds
+
+let v = ${ $1 <= 0 ? 1 : $0($0, $1 - 1, to<int>($2)) }              called with a float $2, the inner call has other types.
+let float b = v(v, n, k)                                             By itself it gives an int: two types. Write 1.0
+
+return apply(${ x -> apply(${ y -> y + 1 }, 2) }, a)                 no recursion: another lambda is given
+```
+
+In `${ $1 <= 0 ? $2 : $0($0, $1 - 1, 200) }` the 200 is an `int`, and if `$2` came in as a `u8`, that is an error that asks for `to<u8>(200)`. The same text as a named function would use the `u8`.
+**The way around such an error is always the same: write the type of the number**, `to<float>(1)`, `1.0`, or a type at the parameter.
+
+This also holds for recursion through a function such as `fix`: in `fix(${ rec, n, s16 x -> n <= 0 ? x : rec(n - 1, 3) })` the 3 is an `int`, because `rec` itself does not say that it wants an `s16`. The error stands at the 3.
+
+**A named function can be accepted where the same text as a lambda is refused.** It has one set of types, so its header takes part in its recursion at once. A lambda is read anew, so there a number has to say what it is.
+
+If lambdas lead back to each other and no call in the circle gives the called thing to itself, then every call of the circle is recursion.
+
+A lambda whose every way out calls it again with other types gives nothing by itself; that is the error *nothing decides*.
 
 Calling itself with *other* types needs a **whole header**: every parameter and the result have a written type, as in `fn int depth<T>(T x, int n)`. Then the header is all that callers know.
 What the body needs does not travel to them. It is checked for each use, and a limit stops it if it never ends.
+
+**A program that needs very many types is refused**, also if it would end: the limits are in 11.4. The usual reason is a chain of functions that each call the one before twice with a function `f` as a parameter, because
+every `f(..)` may give another type. A chain of 12 functions like `fn g2(f, x)` with `return f(g1(f, x)) + g1(f, f(x))` is accepted, one of 13 is not [built]. The way around it is to say that the results have the same type:
+`fn T g2<T>(f, T x)` with `let T y = f(x)`, and so for each result. Then a chain of 60 is checked in 0.04 seconds.
 
 **A lambda that nobody calls** is read too, once by itself and once for each use of its function. What it needs from a parameter is not in the list.
 
@@ -154,11 +193,11 @@ What the body needs does not travel to them. It is checked for each use, and a l
 2. Wires, assignments, arguments and `return` say "same type". All these are joined, in both directions.
 3. An operator or a call is a *question*. It is answered as soon as its operands are known. All questions are answered **from one frozen state**, and the answers are
    applied together. Then again from 2.
-4. When nothing moves, the operands and the result of each `+ - * / %` that still waits become one type. Then again from 2.
+4. When nothing moves, the operands and the result of each `+ - * / %` that still waits become one type, and so do the operands of each `< <= > >=`. Then again from 2.
 5. When nothing moves, the numbers that nothing decided become `int` or `float`, all at once. Then again from 2.
 6. What is still open and touches a parameter is a requirement. Anything else is an error.
 
-Because of step 3 the order of functions and of all steps inside the checker cannot change a type [built: 500,000 shuffles of 25,000 random programs, no difference].
+Because of step 3 the order of functions and of all steps inside the checker cannot change a type [built: 132,000 shuffles of 6,600 random programs, no difference. In an older core 500,000 shuffles of other programs found none either, and there was a fault: near a limit the order decided. So this is a test, no proof].
 
 **What "both directions" gives a person**
 
@@ -376,11 +415,17 @@ the group's header, and so does a lambda whose body names such a function.** So 
 | *call* of any other function | at once | a fresh copy of its summary: join parameters and result, add its open questions |
 | *call* of a value | the type is known | as above for a function; for a lambda, its body is read once more with these types. A number, or any other type, cannot be called |
 
-- **A call inside a call of the same thing** with the same types has the same result and is not opened again. As long as the types of one of the two are not settled, the question waits, and it does
-  not HOLD their numbers (below): these get their default if nothing else decides them. Types that the header of the called thing writes count at once.
-- **A call whose types are all finished** is looked up: if these types alone decide the result, the body is not read again for this call. If the use has a part in the result, as with `${ 5 }`, or if there is
-  an error to show, the body is read in place.
-- **A type name `<T>`** counts as settled for *arith*. Joining it with a real type or with another name of its function is an error, at the operator or at the place that brought the type. The
+- **The shape** of a call is the called thing and the functions among its values, with what those copy. Every other type counts as a dot, known or not. Which calls a body makes does not depend on the types of its numbers. So the
+  shapes and the calls between them are a fixed graph, whatever the types turn out to be.
+- **Recursion** (section 5) is a call with the shape of the body it stands in, or a call that lies in a circle of this graph and has the called thing among its own values. In a circle without such a call every call is recursion.
+  As long as a type in its values, or in those of the body, is not finished, the question waits. It HOLDS (below) the numbers of its result, and those of its values only if a parameter still has a part in them. Types that the
+  header of the called thing has count at once. With the same types it has the result of the body. Else it takes the result that it has by itself.
+- **Every other call of a value waits** until nothing else can be answered, or until its types are finished. Then it is *looked up*: the called body is solved by itself, once for each set of types, with the parts that are still open
+  left open. The caller gets a copy: the types, the numbers that a use may decide, and the open questions.
+- **A ring** is all calls with finished types that lead back to each other. Its members have one set of types each, like functions that call each other. Each member is solved with itself as the start and the bodies of the
+  ring in place, so it does not matter where the ring was entered. This needs all calls between them; if one is found later, the ring is solved again.
+- The body is read in place of the call only if the copy cannot say all, or to show an error where it stands.
+- **A type name `<T>`** counts as settled for *arith*. In a *compare* it is an error beside a real type, an `option` of one, or another name; beside a number or an open type it waits. Joining it with a real type or with another name of its function is an error, at the operator or at the place that brought the type. The
   second pass has real types and does not know this rule.
 - **A refusal waits** until no other question can be answered. So it speaks of finished types, and one mistake gives one error.
 
@@ -396,7 +441,8 @@ repeat
   for every open question, in the same frozen state: note its answer if it can be given
   if there are answers that are no refusals:  apply them all together; continue
   if there are refusals:                      apply them all together; continue
-  if an arith still waits for operands:       join its operands and its result, for all of them; continue
+  if calls wait for their types only:         look them up as they are; continue
+  if an arith or an order (<) still waits:    join its operands, and the result of an arith, for all of them; continue
   if questions are equal:                     keep one of each; continue
   numbers := classes that hold a number, have no type, and are not HELD
   if there are none, and no part of the header is open:  numbers := also the HELD ones
@@ -404,13 +450,13 @@ repeat
   stop
 ```
 
-- **HELD**: the class is part of a parameter's type or of a `<T>`; or it stands in an open *compare* with an operand that is not settled, or in an open *call*.
+- **HELD**: the class is linked to a parameter's type or to a `<T>`, directly or through open questions; or it stands in an open *compare* with an operand that is not settled, or in an open *call*; for recursion see above.
 - **Default**: `int` if no number in the class has a point and all are whole, else `float`. If one of the numbers does not fit, that is an error.
 - **Equal questions** have the same kind and the same classes. A number that stands only in this question counts by its value.
 - **At the end**, assume that a use decides the parameters. A question whose operands can then be settled can be answered, and everything in it counts as decided, and so on. What is never
   decided this way is the error *nothing decides*. That includes a `<T>` of a called function.
 - **The summary** of a function is: the types of the group's header, the questions that share an open class with this function's own header, step by step, and the numbers held by open classes. These
-  questions are the **requirements**. A function with an error has the summary of its written types, and its callers get no second error.
+  questions are the **requirements**, and for a named type each such number that no question shows: `T1 holds 300`. A function with an error has the summary of its written types, and its callers get no second error.
 
 **Broken classes.** The two types are not joined further. One error names all places that brought a type. Questions about that class are dropped, and errors about it too. A type that contains itself is
 an error as well.
@@ -419,10 +465,22 @@ an error as well.
 known. The result is a tree in which each place has one real type. This tree is all that the generator, the interpreter and the view get.
 **Two uses share an instance only if all of these are equal**, also a type that only the result decides. An error found here is shown at every call in a function without open types that leads to it.
 
-**Limits**, in counts and never in time: 64 calls inside each other while finding types, 64 instances of functions with a whole header inside each other, 10,000 instances in a program, and in one group 100,000 looks at
-questions and 200,000 classes. They are chosen, not measured. Work is counted once per round, so that the order inside a round does not matter. Reaching one is an error at the call that starts it, or at the
-function if no single call does, never a partial result. A question is looked at again only if one of its types has changed, so a function of 5,000 lines that depend on each other
-needs 20,000 looks [built]. A text may have 50 expressions or blocks inside each other and 1,000 operators in a row, because C++ compilers have such limits too.
+**Limits**, in counts and never in time. They are chosen, not measured. Reaching one is an error, never a partial result.
+
+| Limit | Error |
+|---|---|
+| 256 types inside each other in the values of a call; 100 calls that lead to each other in a ring | *endless*, at the call outside that leads there |
+| 64 instances of functions with a whole header inside each other | *endless*, at the call that starts it |
+| 10,000 different calls that are looked up in a program, or 400,000 steps for them; 10,000 instances | *limit*, at `main` |
+| 100,000 looks at questions and 200,000 classes in one group | *limit*, at the function |
+
+- **The first line is a fact about the call**: the types it leads to, not the way there. So neither the order of functions and lines nor what was looked up before has a part in it. Calls that never
+  end have to build ever deeper types or come back to themselves, because a program has finitely many functions and lambdas. A chain of 250 lambdas that each call the one before is accepted, in any order.
+- **A step** is one look at a question. What is kept of a solved call counts too, one step for 100 places, because the ways to them get long in deep calls and fill the memory.
+- The numbers of calls and steps are counted once for each different call. **Where a program breaks two limits, the order can still decide which of the two errors it gets.** Close to the 400,000 steps, rings can cost more or less work depending on
+  where they were entered. Refusing the slowest program that is known takes 26 seconds. The largest accepted programs that were tried need about 210,000.
+- A question is looked at again only if one of its types has changed, so a function of 5,000 lines that depend on each other needs 20,000 looks [built]. A text may have 50 expressions or blocks inside each other and 1,000
+  operators in a row, because C++ compilers have such limits too.
 
 ### 11.5 What it computes
 
@@ -448,7 +506,7 @@ One namespace per unit, declarations first, then one function per instance. Only
 
 | Danger in C++ | Printed |
 |---|---|
-| C++ chooses a type, or a function by its arguments | every type written; one unique name per instance, called as `::u_demo::same_i1(..)` |
+| C++ chooses a type, or a function by its arguments | every type written; one unique name per instance, called as `::atto_unit_demo::same_i1(..)`. System headers define `u_int` and others, so a short `u_` in front of the unit is not enough |
 | a name of atto is a word, a macro or a library name of C++ | endings: `x_v` for a name, `_i1` for an instance of a function, `_c1` of a lambda, `_t1` for a struct |
 | small numbers widen, signed overflow is undefined | `atto::add sub mul div rem`, which take two values of exactly one type |
 | undefined conversion from fraction to whole | `atto::to_int<T>(x)`; all others `static_cast` |
@@ -550,7 +608,7 @@ Each is refused with this error; the tests also check the place [built]:
 | 3 | **Requirements:** the list and the real check agree for random types, in every case | **done but for two known gaps.** The list and the check never disagree on whether a use is accepted. But for a function with a whole header, and for a lambda that is never called, the use is refused although the list does not say why (13.2 has the count) |
 | 4 | **Same results** from the interpreter and from C++ with Clang `-O0` and `-O2`, g++, the sanitizers and wasm, on at least 10,000 accepted random programs. The check build compiles each | done, 13.2 |
 | 5 | **Damage:** remove one protection of 11.6 at a time; the test must notice | done for 9 protections; each is noticed by at least one build |
-| 6 | Somebody who did not write the rules has tried to break them | **done once**, by two independent checks that were programs or careful reading and not a person, 13.4. **Open: a second look at the repairs** |
+| 6 | Somebody who did not write the rules has tried to break them | **Tried three times, and not closed.** The checks were programs or careful reading and not a person, 13.4. The second found nine faults in the first repairs, the third found the order of lines deciding again in the second. **The third repairs have been checked only by the one who made them.** The gate closes when a check from outside finds no wrong acceptance, no wrong refusal and no dependence on order |
 
 ---
 
@@ -643,7 +701,7 @@ person can join them later. How many templates that leaves generic was not count
    and gives `T1`. The price is in section 4.
 4. **A written result alone is not enough** for a function that calls itself with other types: a parameter without a type would still have to be found from the body. It takes the whole header. Such needs do not travel.
 5. **"Shares an open class" is too weak for *nothing decides*.** It accepted functions that no use can ever satisfy, such as `to<T>(e)` with an `e` that nothing decides.
-6. **A lambda that calls itself through a parameter never ended.** At each level its arguments were not yet known to be the same. Now the question waits.
+6. **A lambda that calls itself through a parameter never ended.** At each level its arguments were not yet known to be the same. The first repair, to let the question wait, was not enough; 13.4 has the rest.
 7. **Errors came in heaps.** A refusal given too early speaks of half-known types, and then its victims complain too. Now refusals come last, and dropped questions silence what they touched.
 8. **Small ones.** `3.4028235e38`, the usual way to write the largest `f32`, was refused, because it lies a little above it. A function that never ends has an effect too. A `<T>` that nothing decides had no error.
    A lambda that nobody calls was not checked at all.
@@ -652,34 +710,40 @@ person can join them later. How many templates that leaves generic was not count
 
 ### 13.2 The core, measured [built]
 
-One machine, Node 24.19, Clang 23.1.8, g++ 15.2, Emscripten 7.0.5. Generators and tests are in `atto2/core/tests`; its `README.md` has the commands.
+One machine, Node 22.23, Clang 23.1.8, g++ 15.2, Emscripten 7.0.5. Generators and tests are in `atto2/core/tests`; its `README.md` has the commands.
 
 | Test | Size | Failures |
 |---|---|--:|
-| **same results**: interpreter against Clang `-O0` with the check build, Clang `-O2`, Clang sanitizers, g++ `-O0` with the check build, g++ `-O2`, wasm | 11,645 accepted programs, 141,335 instances, 186,528 lines of output | 0 |
+| **same results**: interpreter against Clang `-O0` with the check build, Clang `-O2`, Clang sanitizers, g++ `-O0` with the check build, g++ `-O2`, wasm | 11,594 accepted programs, 532,378 instances, 274,640 lines of output | 0 |
 | types of the accepted programs as meant, and accepted by the verifier | the same programs | 0 |
-| the same with the generator of the outside check, against Clang and g++; the typed ones also against C++ written directly from the types | 1,165 typed and 965 open programs | 0 |
-| lambdas that call themselves: verifier, and interpreter against g++ | 1,027 accepted programs. 847 were compared; 180 ran too long for the interpreter's step limit | 0 |
-| **order**: other order of functions and of steps, same report | 25,000 programs, 20 shuffles each | 0 |
-| **needs**: the list against the body with real types written in | 192,540 uses, 21,906 of them in or above functions that call themselves | 0 disagreements; 925 refusals that the list does not explain: 413 whole headers, 512 lambdas never called |
-| **search**: the checker against all possible types | 300,000 small programs | 0 |
-| **damage**: one thing broken in a correct program; right error, right line, no other function refused | 100,075 programs | 0 |
-| **loosen**: a conversion removed | 32,000 programs: 4,356 refused, 27,644 still right | 0 |
-| **passes**: a lambda has the same types for its caller as by itself | 12,000 programs, 1,389 accepted, 52,937 places | **15 places in 4 programs**, see below |
+| [the core before the third repairs] the same with the generator of the second outside check, against Clang and g++ in five builds | 400 programs, correct by construction; all accepted; 18,455 instances | 0 |
+| [an older core] the same with the generator of the first outside check | 1,165 typed and 965 open programs | 0 |
+| **order**: other order of functions and of steps, same report | 6,600 programs, 20 shuffles each | 0 |
+| **rings**: lambdas or functions that get each other; lines swapped, names changed, each use alone, 3 shuffles | 30,000 programs, 4,509 accepted, 69,704 comparisons | 0 |
+| the same with the generators of the third check | 36,000 programs, 5,704 accepted | 0 in what is accepted; 1 in the errors shown, 13.4 |
+| correct programs of the third check, interpreter against JavaScript | 3,000 programs with `int`, `float` and `bool` | 0 |
+| the same with `s16` and lone numbers | 1,500 programs | 104 refused, see below |
+| **needs**: the list against the body with real types written in; for a refused number, the text of the list too | 39,882 uses, 2,958 of them in or above functions that call themselves; 1,159 refused for a number | 0 disagreements; 4,437 refusals that the list does not explain: 81 whole headers, 4,356 lambdas never called |
+| **search**: the checker against all possible types | 100,000 small programs | 0 |
+| **damage**: one thing broken in a correct program; right error, right line, no other function refused | 99,952 programs | 0 |
+| **loosen**: a conversion removed | 16,000 programs: 2,126 refused, 13,874 still right | 0 |
+| **passes**: a lambda has the same types for its caller as by itself | 25,000 programs, 5,647 accepted, 2.10 million places, and 6.46 million in called lambdas | 0; 1,610 instances were too long to read in place |
 | fractions printed and converted, interpreter against Clang and g++ | 187,808 values | 0 |
 
 - These are the runs of the final code. Earlier runs did fail, and each failure was repaired and the run repeated with new programs. So the zeros say what is left after repair, not that the rules were right at once.
 - `typed` programs are correct by construction, with the types known before the checker runs. `wild` programs are written without looking at types; about 1 in 14 is accepted.
 - The search goes through all types from `u8`, `s32`, `f32` and `bool` for up to 4 names in programs without functions. The checker accepted exactly those for which some choice fits, and its choice was one of them.
 - The verifier reads finished types only and shares no rule code with the checker. The interpreter gets finished types, so it tests the generator, not the checker.
-- 16 more accepted programs ran too long for the interpreter's limit and were left out of the comparison.
-- **Open: `passes` is not clean.** In `${ $1 <= 0 ? 1 : $0($0, $1 - 1, $0($0, $1 - 1, $3, $3), 2) }`, used as a `float`, the inner call can have the same types of values as a call further out. Then the caller's reading gives its
-  result the type of that outer call, `float`, and the instance by itself gives its lone 1 the default, `int`. **What runs and what is shown is always the instance**, so no wrong program came of it. But the rule of section 5
-  is not kept in full: such a number can count as `float` for the caller. A repair would let the types of the values alone decide the result of an inner self call. It would refuse more programs and is not built.
-- **Not shown:** that the checker always ends without its limits. 6% of the random programs made of lambdas that call themselves reach them.
+- 237 more accepted programs ran too long for the interpreter's limit and were left out of the comparison.
+- **The 104 refused programs are correct if one reads their numbers as people do.** They have a lone number in recursion beside an `s16`, and by section 5 it is an `int`. Each needs a written type. On another 1,500 such programs the core refuses 106 now, 87 before the third repairs and 141 before the second.
+- **The price of the third rule:** against the core before it, of 1,113 random programs that were accepted 7 are refused now, all with lambdas that call each other and a lone number. 7 others are accepted that were refused. The rest print the same.
+- **`passes` reads every instance again with all bodies in place**, and compares each type with the instance, also inside called lambdas. Sometimes reading in place is stricter and refuses an instance; that was 1 in 5,582 accepted programs in the run before this one and
+  none in this one. Which reading counts is fixed: the one by itself.
+- **Which error a program gets when it breaks two limits** can depend on the order of its functions. It is refused in each order.
+- **Not shown:** that a program refused by a limit really has no end. A program can have finite types and still need more than 256 levels or 400,000 steps. The chain of 13 functions in section 5 is one.
 - **The list of needs can be long.** Checking a use grows with the number of calls. But if `f` is a parameter, each `f(..)` may give another type, and a chain of functions that each call the next one twice with `f` has a
   list that doubles at each level. That lies in the rule "any type that fits"; `show` cuts the list at 12.
-- A program of 1,000 functions is checked in 0.2 seconds and one of 5,000 in 1.8 seconds, from nothing, on one machine. Checking again only what an edit touches is not built.
+- A made-up program of 1,000 functions with 2,001 uses is checked in 0.4 seconds, from nothing, on one machine. One of 5,000 functions takes 2.1 seconds and is then refused, because it has more than 10,000 instances. The third repairs did not change these times. Checking again only what an edit touches is not built.
 
 ### 13.3 Older prototypes
 
@@ -691,7 +755,7 @@ A toy checker in Python, with lists, strings, records and cases as well, gave no
 ### 13.4 What the outside checks showed to be wrong [built]
 
 One check attacked the core with its own generator and its own C++ as a judge. The other read this design against real C++ code. The first found seven faults, and a limit that crashed the
-interpreter. They are repaired and tested, the fifth not in full:
+interpreter. They are repaired and tested. The repairs of the fifth and the seventh had faults of their own, which the second check found:
 
 | Fault | Repair |
 |---|---|
@@ -699,7 +763,7 @@ interpreter. They are repaired and tested, the fifth not in full:
 | a whole division by a written 0 inside an unused value stopped the interpreter and not the C++ | it counts as an effect |
 | `(c ? print : print)(x)` was no effect | it is |
 | **an endless program went on in C++**, because C++ may assume that loops end | `atto::turn()`, 11.6 |
-| **the two passes of the checker could disagree** about the type of a number in a lambda that calls itself | new rule: the types of its values are decided before the call, section 5. **Mostly**: a rare case is left, 13.2 |
+| **the two passes of the checker could disagree** about the type of a number in a lambda that calls itself | the types of its values are decided before the call. This was not enough, see below |
 | the list of needs left out calls of parameters | all are listed, as `T1(T3) gives T4` |
 | functions of more than about 220 lines that depend on each other reached the limit | a question is looked at again only if its types changed |
 | the interpreter crashed on deep calls | more room, and a clean end with status 4 |
@@ -713,7 +777,57 @@ templates are imported as one function per use unless all uses convert alike (se
 (section 7).
 
 **Not a fault:** a later line decides the type of an earlier number. The core does what section 6 says; whether that is wanted is question 2 for the owner. **Repaired only in part:** the doubling list of needs above.
-**Refused on purpose:** `f(f, n - 1)`, section 5. The new rule for lambdas also has a price: about 1 in 6 random programs of that kind that were accepted before are refused now and ask for a conversion.
+**Refused on purpose:** `f(f, n - 1)`, section 5. The first rule for lambdas also had a price: about 1 in 6 random programs of that kind that were accepted before were refused then and ask for a conversion.
+
+**A second check attacked the repairs**, again with its own generator. It found nine faults:
+
+| Fault | Repair |
+|---|---|
+| a function given a lambda in which it is called again was taken for a call of itself, and a correct program was refused | recursion needs the same functions among the values, section 5 |
+| a number became an `int` although a waiting call would have made it an `s16`, and a correct program was refused | calls that wait are looked up with their open parts before numbers get defaults |
+| checking did not end in practice: two small programs did not end in 40 seconds, and an ordinary `fib` of 36 lambdas ran out of memory after 24 | each different call is solved once; limits on depth, on rings and on work, 11.4 |
+| the order of functions decided whether a program was accepted, near the limit of 64 calls | that limit is gone; depth is counted in the types and not on the way |
+| `<T>` was still narrowed by `<`, and in lambdas that nobody calls | a *compare* refuses it, and such lambdas know the names. One gap is left, section 5 |
+| what the caller read and what ran had different types (`passes`). **Accepted programs printed values that section 5 did not allow**, and **two sections of this file contradicted each other** | one rule, in section 5; 11.4 only says how |
+| units with names such as `int` or `long` gave namespaces that system headers use | `atto_unit_`, 11.6 |
+| the error for too much depth depended on the order of lines | the same limits |
+| one mistake inside recursion gave a second error *endless* | what an error touched is not opened again |
+
+**The old text said that no wrong program came of the disagreement. That was too strong.** The types that ran were consistent, so C++ and the interpreter agreed. But `print` could show another number than section 5 gives, and
+no test compared with that rule. So a zero in 13.2 says that a test found nothing of the kind it looks for, and not more.
+
+The price of that rule was measured then: of 721 random programs of lambdas that call themselves which the old core accepted, 19 were refused. The other 702 printed the same.
+
+**A third check attacked the second repairs** in two parts: one with lambdas that get each other, one with correct programs that should be accepted. The rule of the second repair contradicted itself: whether a call was recursion
+depended on everything that stood around it, but its result was kept as if it depended on nothing.
+
+| Fault | Repair |
+|---|---|
+| **the order of two `let` lines** with lambdas that call each other decided whether a program was accepted | recursion depends on the call and on the body it stands in, and on nothing else; calls that lead back to each other are solved as one ring, 11.4 |
+| **a second use decided whether the first one was accepted** | the same |
+| **other names for the functions** did so too | the same |
+| a correct program was refused with *nothing decides*, because a parameter that has nothing to do with it was open | only numbers that are linked to an open parameter wait for a use |
+| the same for `f(f, n - 1, a)`, if a value outside waited for another call | recursion that a use can still reach is no error |
+| the list of needs left out numbers: `c ? a : 300` needs a type that holds 300 | the list says `T1 holds 300`, and the test of the list now reads its text |
+| `<T>` was still narrowed in a lambda inside a lambda that is called | such lambdas are read with what they really copy. A gap through another function is left, section 5 |
+| a small program without an end was refused only after 55 seconds | less repeated work, and a limit of 400,000 steps and not 3,000,000 looks: 5 seconds for that program, 26 for the slowest one known. **Better, and still slow** |
+| two errors for one mistake; an error that only said that a call has an error; two lambdas that were both called `lambda` | one error; the error in the body is shown; the command names the line and column of each lambda |
+| section 5 did not say that a function gives an `int` for a lone number, that a function cannot give back a lambda that calls it, and that a program with very many types is refused | it says so now, with the way around each. The behaviour is as before |
+
+No finding was wrong. The last row was no fault of the core, but a gap in this file.
+
+**Four more faults were found while repairing.** Two by the test `rings`, which is new: it makes programs like those of the third check, swaps lines, changes names, takes each use alone and shuffles the inner order. An error that comes only from the default of
+a number was taken for an error of the call. And in a ring the inner order could decide by which way an error was reported, so a refused program could get one more or one less line of errors. Two by the generators of the
+checks, run again: one program filled 4 GB of memory and crashed the checker, because the limit counted steps and not what was kept; and a correct refusal was reported as *endless*. All four are repaired.
+
+**What is still open after the third repairs:**
+
+- **Nobody else has looked at them.** Each round so far found faults in the repairs of the round before, so more are likely.
+- **An error line can stay hidden.** In 1 of 36,000 ring programs a refused program showed two errors in one order of its lines and four in the other. Each use alone was refused in both orders. So the order did not decide what is accepted, but it decided what was shown.
+- `<T>` is not protected in every place, section 5 has the two gaps.
+- The list of needs says nothing about lambdas that are never called and about functions with a whole header.
+- Refusing a program without an end can take 26 seconds.
+- The same text can be accepted as a named function and refused as a lambda, section 5. In the 36,000 ring programs this happened 47 times.
 
 ## 14. Libraries
 

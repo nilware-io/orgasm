@@ -56,7 +56,9 @@ function work(): void {
   }
 
   const c = check(unit), r = report(c);
-  const errors = r.errors.map(e => [`${file}:${e.line}:${e.column}: ${e.code}: ${e.text}`,
+  /** A lambda has no name, so its place is shown. */
+  const placed = (text: string) => text.replace(/lambda (\w+#\d+)/g, (_, id) => `the lambda at ${c.places.get(id)!.line}:${c.places.get(id)!.column}`);
+  const errors = r.errors.map(e => [`${file}:${e.line}:${e.column}: ${e.code}: ${placed(e.text)}`,
     ...e.trail.map(t => `  from ${file}:${t.line}:${t.column}`), ...e.causes.map(t => `  because of ${file}:${t.line}:${t.column}`)].join('\n'));
 
   if (command === 'check') {
