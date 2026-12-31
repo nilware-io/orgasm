@@ -17,11 +17,11 @@ using namespace atto2;
 namespace {
 
 const char* USAGE =
-    "atto import <file.cpp>     [options] [-- clang flags]   C++ to kernel; writes nothing if a law fails\n"
-    "atto check-laws <file.cpp> [options] [-- clang flags]   laws L1 and L2 and the opaque share of one file\n"
-    "atto gen <file.atto>       [options]                    kernel to C++\n"
-    "atto fmt <file.atto>       [options]                    kernel in its canonical form\n"
-    "atto check <file.atto>     [options] [-- clang flags]   the line rules, then whether C++ reads the same lines\n"
+    "atto-kernel import <file.cpp>     [options] [-- clang flags]   C++ to kernel; writes nothing if a law fails\n"
+    "atto-kernel check-laws <file.cpp> [options] [-- clang flags]   laws L1 and L2 and the opaque share of one file\n"
+    "atto-kernel gen <file.kernel>     [options]                    kernel to C++\n"
+    "atto-kernel fmt <file.kernel>     [options]                    kernel in its canonical form\n"
+    "atto-kernel check <file.kernel>   [options] [-- clang flags]   the line rules, then whether C++ reads the same lines\n"
     "\n"
     "  -o FILE       write to FILE instead of standard output (fmt: may be the input)\n"
     "  --unit PATH   the path written in the file head (import, check-laws)\n"
@@ -252,18 +252,18 @@ int main(int argc, char** argv) {
     try {
         return run(parse_options(argc, argv));
     } catch (const UsageError& error) {
-        std::cerr << "atto: " << error.what() << "\n\n" << USAGE;
+        std::cerr << "atto-kernel: " << error.what() << "\n\n" << USAGE;
         return 4;
     } catch (const KernelError& error) {
-        std::cerr << "atto: " << error.what() << "\n";
+        std::cerr << "atto-kernel: " << error.what() << "\n";
         return 1;
 #ifdef ATTO_WITH_CLANG
     } catch (const ClangError& error) {
-        std::cerr << "atto: refused by Clang: " << error.what() << "\n";
+        std::cerr << "atto-kernel: refused by Clang: " << error.what() << "\n";
         return 2;
 #endif
     } catch (const std::exception& error) {
-        std::cerr << "atto: " << error.what() << "\n";
+        std::cerr << "atto-kernel: " << error.what() << "\n";
         return 3;
     }
 }

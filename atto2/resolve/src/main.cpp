@@ -69,7 +69,7 @@ bool same_facts(const Facts& a, const Facts& b) {
 
 // ─── Strict text ───
 
-// How the solver gets the text: today's (design, tuned, repaired), or strict with some or all of the markers (docs/strict.md, 6.2).
+// How the solver gets the text: today's (design, tuned, repaired), or strict with some or all of the markers (resolve/STRICT_RULE.md, 6.2).
 struct Variant {
     std::string rules = "repaired";
     Text::Reading reading = Text::strict;

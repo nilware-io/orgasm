@@ -1,0 +1,9 @@
+atto kernel 2
+unit enum_last_comma.cpp
+
+type, enum class E
+  val A
+  val B
+type enum class F
+  val A
+  val B

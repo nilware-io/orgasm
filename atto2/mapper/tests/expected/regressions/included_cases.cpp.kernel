@@ -1,0 +1,19 @@
+atto kernel 2
+unit included_cases.cpp
+
+fn int f(int x)
+  switch (x)
+    case 1
+    do x++
+    break
+    pp #define OP(n) case n: x -= n; break;
+    include "ops.inc"
+    pp #undef OP
+    default
+    break
+  return x
+type enum ops
+  val first
+  pp #define OP(n) op_##n,
+  pp #undef OP
+  val last

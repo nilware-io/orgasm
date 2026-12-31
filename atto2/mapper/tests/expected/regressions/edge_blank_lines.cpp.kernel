@@ -1,0 +1,21 @@
+atto kernel 2
+unit edge_blank_lines.cpp
+
+pp #ifndef A_H
+pp #define A_H
+
+decl struct s
+
+note /* a */
+note< /* b */
+var int x
+note< /* c */
+var int y
+note< // d
+
+note // e
+
+note // f
+var int z
+
+pp #endif

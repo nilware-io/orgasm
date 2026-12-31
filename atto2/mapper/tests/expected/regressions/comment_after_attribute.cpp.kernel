@@ -1,0 +1,61 @@
+atto kernel 2
+unit comment_after_attribute.cpp
+
+note // A comment behind an attribute that Clang does not know.
+decl void g(int)
+fn void f(int x)
+  repeat~ while (x)
+    attr [[unknown::a]]
+    note< /*C*/
+    block
+      do x--
+  repeat~ while (x)
+    attr [[unknown::a]]
+    note< // C
+    block
+      do x--
+  repeat~ while (x)
+    attr [[unknown::a]]
+    note< /*C*/
+    do x--
+  repeat~ while (x)
+    attr [[unknown::a]] /*C*/ [[unknown::b]]
+    note< /*D*/
+    block
+      do x--
+  if~ (x)
+    attr [[unknown::a]]
+    note< /*C*/
+    block
+      do x--
+  if~ (x)
+    do g(1)
+  else~
+    attr [[unknown::a]]
+    note< /*C*/
+    block
+      do x--
+  while~ (x)
+    attr [[unknown::a]]
+    note< /*C*/
+    block
+      do x--
+  attr [[unknown::a]]
+  note< /*C*/
+  do x = 1
+  attr [[unknown::a]]
+  note< /*C*/
+  block
+    do x--
+  attr [/*C*/[unknown::a]]
+  block
+    do x--
+  if~ (x)
+    attr [ // C
+    | [unknown::a]]
+    block
+      do x--
+  attr [[unknown::a]]
+
+  note // C
+  do g(x)

@@ -1,6 +1,8 @@
 # Results with strict conversions
 
-The idea under test, from `../docs/strict.md`: *if every silent C++ conversion has a visible marker, a use without one says its type exactly, and
+**The marker and the solver of this test are given up.** atto writes conversions as `to<T>(e)` and has its own checker (`../docs/language.md`). The results are kept as they were.
+
+The idea under test, from `STRICT_RULE.md`: *if every silent C++ conversion has a visible marker, a use without one says its type exactly, and
 the solver becomes both safe and useful.* **As it was stated it is wrong: a use without a marker does not always say its type.** `x == 3` has no marker for an `int` and none
 for a `std::optional<int>`. Read more carefully, the idea gives this:
 
@@ -105,7 +107,7 @@ of the check **7 of 3,200** / 0 of 1,353 / **3 of 1,927**.
 - **Not in any number**, for every variant alike: templates (783 function patterns in the six groups), `constexpr` functions and everything inside macros. 8 probes crash inside the program, seven of them in one
   file of Catch2; the cause was not looked for. `env_posix.cc` of LevelDB does not compile as C++20, two files of `src` as in `RESULTS.md`.
 - Shuffles: 10 for *tuned*, *repaired*, *trusting* and *bare*, 2 for the others; 3 and 1 on Catch2, where one function takes a second for each solve. 8 processes at a time, Clang 23.1.8. Terms and columns are those of `RESULTS.md`.
-- The markers are computed from the original program (`resolve markers`). For the second freeze they were compared with the throwaway counter behind `docs/strict.md`: every marker
+- The markers are computed from the original program (`resolve markers`). For the second freeze they were compared with the throwaway counter behind `STRICT_RULE.md`: every marker
   of the counter was found, and one more in the three outside code bases. On own code 18 more are in files that share a name and overwrote each other in the counter's list.
 
 ## What a marker reveals
@@ -238,5 +240,5 @@ python3 atto2/resolve/strict.py out.tsv                all tables for one or mor
 python3 atto2/resolve/strict.py out.tsv bad trusting 3 every harmful answer of a variant in a run
 ```
 
-`ctest`: 7 of 7 pass, 25 s. For strict text: `strict` (the examples of `docs/strict.md` and the cases above, with every variant), `same_text` (the leak test) and `two_types` (text that two types fit).
+`ctest`: 7 of 7 pass, 25 s. For strict text: `strict` (the examples of `STRICT_RULE.md` and the cases above, with every variant), `same_text` (the leak test) and `two_types` (text that two types fit).
 Runs 6 and 7 are the forgotten markers on the holes of runs 4 and 5; they always use *bare*.

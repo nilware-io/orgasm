@@ -67,7 +67,7 @@ class Maker:
         self.add(depth, 'note<' if beside else 'note', text, first=beside)
 
     def show(self):
-        out = ['atto 2', 'unit random.cpp', '']
+        out = ['atto kernel 2', 'unit random.cpp', '']
         for depth, word, text, blank in self.lines:
             if blank:
                 out.append('')
@@ -514,4 +514,4 @@ def damage(rng, kernel):
         lines[i:end] = [spaces + 'block'] + ['\n'.join('  ' + x if x else x for x in line.split('\n')) for line in lines[i:end]]
     else:
         lines.insert(i, ' ' * depth(lines[i]) + 'note< // added')
-    return edit, 'atto 2\nunit damaged.cpp\n\n' + '\n'.join(lines) + '\n'
+    return edit, 'atto kernel 2\nunit damaged.cpp\n\n' + '\n'.join(lines) + '\n'

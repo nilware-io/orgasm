@@ -1,6 +1,6 @@
 # Notes on the mapper
 
-`atto` is the implementation of `../docs/kernel.md`. This file holds what the definition leaves open and how it was
+`atto-kernel` is the implementation of `../docs/kernel.md`. This file holds what the definition leaves open and how it was
 decided, what the definition says that turned out to be a problem, and how the program is built. Results are in
 `RESULTS.md`.
 
@@ -10,12 +10,12 @@ decided, what the definition says that turned out to be a problem, and how the p
 cmake -S atto2/mapper -B build -G Ninja -DATTO_LLVM=<unpacked LLVM 23 release>
 ninja -C build && ctest --test-dir build
 
-build/atto import file.cpp -o file.atto -- -std=c++20 -Iinclude
-build/atto gen file.atto -o file.cpp
-build/atto check file.atto -- -std=c++20 -Iinclude
-build/atto check-laws file.cpp -- -std=c++20 -Iinclude
-python3 tests/corpus.py --atto build/atto --jobs 12 --result out.json some/folder -- -std=c++20 -Iinclude
-python3 tests/compare_objects.py --atto build/atto --compiler clang++ out.json
+build/atto-kernel import file.cpp -o file.kernel -- -std=c++20 -Iinclude
+build/atto-kernel gen file.kernel -o file.cpp
+build/atto-kernel check file.kernel -- -std=c++20 -Iinclude
+build/atto-kernel check-laws file.cpp -- -std=c++20 -Iinclude
+python3 tests/corpus.py --atto build/atto-kernel --jobs 12 --result out.json some/folder -- -std=c++20 -Iinclude
+python3 tests/compare_objects.py --atto build/atto-kernel --compiler clang++ out.json
 ```
 
 Without `ATTO_LLVM` the build has `gen`, `fmt` and `check --lines-only`, and links nothing but the C++ library. The

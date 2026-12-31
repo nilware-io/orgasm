@@ -70,12 +70,12 @@ def law_files(t, folder):
             return f'{name}: exit {code}, wanted {wanted}: {err.strip()}'
         if wanted:
             return None if out == '' else f'{name}: refused, but a kernel was written'
-        kernel = t.write(f'{len(flags)}_{name}.atto', out)
+        kernel = t.write(f'{len(flags)}_{name}.kernel', out)
         if t.run('fmt', kernel)[1] != out:
             return f'{name}: fmt changes an imported kernel'
         if flags != ['-std=gnu++2b'] + FLAGS.get(name, []):
             return None
-        expected = os.path.join(HERE, 'expected', os.path.basename(folder), name + '.atto')
+        expected = os.path.join(HERE, 'expected', os.path.basename(folder), name + '.kernel')
         if t.record:
             os.makedirs(os.path.dirname(expected), exist_ok=True)
             open(expected, 'w', errors='surrogateescape', newline='').write(out)
@@ -154,13 +154,13 @@ def vectors(t):
         if code or indent(kernel, levels) not in out:
             failures.append(f'{cpp}: exit {code} {err}\n--- wanted\n{indent(kernel, levels)}--- got\n{out}')
             continue
-        path = t.write(f'vector{n}.atto', out)
+        path = t.write(f'vector{n}.kernel', out)
         code, _, err = t.run('check', path, '--', '-std=gnu++2b')
         if code:
             failures.append(f'{cpp}: check of its own kernel: {err}')
     for name, body in KERNELS_REFUSED.items():
         n += 1
-        path = t.write(f'refused{n}.atto', 'atto 2\nunit x.cpp\n\n' + body)
+        path = t.write(f'refused{n}.kernel', 'atto kernel 2\nunit x.cpp\n\n' + body)
         code, _, err = t.run('check', path, '--', '-std=c++20')
         if code != 1 or 'line' not in err:
             failures.append(f'{name}: exit {code}, wanted 1 with a line number: {err}')
@@ -173,7 +173,7 @@ def random_kernels(t, count=300):
 
     def one(seed):
         kernel = random_kernel.make(seed)
-        path = t.write(f'random{seed}.atto', kernel)
+        path = t.write(f'random{seed}.kernel', kernel)
         if t.run('fmt', path)[1] != kernel:
             return seed, f'random kernel {seed} ({path}): fmt changes it'
         code, _, err = t.run('check', path, '--', '-std=gnu++2b')
@@ -211,7 +211,7 @@ def damage(t, count=3000):
 
     def one(job):
         n, name, edit, damaged, flags = job
-        path = t.write(f'damage{n}.atto', damaged)
+        path = t.write(f'damage{n}.kernel', damaged)
         cpp = os.path.join(t.folder, f'damage{n}.cpp')
         code, _, err = t.run('gen', path, '-o', cpp)
         if code == 1:

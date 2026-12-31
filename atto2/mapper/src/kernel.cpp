@@ -229,7 +229,7 @@ Unit parse_unit(std::string_view source) {
         text.remove_prefix(std::min(end + 1, text.size()));
         number++;
         if (number == 1) {
-            if (line != "atto 2") throw KernelError(1, "the first line must be 'atto 2'");
+            if (line != "atto kernel 2") throw KernelError(1, "the first line must be 'atto kernel 2'");
             continue;
         }
         if (number == 2) {
@@ -282,7 +282,7 @@ Unit parse_unit(std::string_view source) {
 }
 
 std::string print_unit(const Unit& unit) {
-    std::string out = "atto 2\nunit " + unit.path + "\n\n";
+    std::string out = "atto kernel 2\nunit " + unit.path + "\n\n";
     for (const Line& line : unit.lines) {
         std::string indent(size_t(line.depth) * 2, ' ');
         if (line.blank) out += '\n';

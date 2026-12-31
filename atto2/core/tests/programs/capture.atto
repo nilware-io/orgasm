@@ -1,0 +1,29 @@
+atto core 1
+unit capture
+
+fn twice(f, x)
+  return f(f(x))
+
+fn adder(n)
+  return ${ $0 + n }
+
+fn T same<T>(T a, T b)
+  let mix = ${ to<T>($0) + a * b }
+  return mix(7)
+
+fn main()
+  let float k = 1.25
+  let outer = ${ twice(${ $0 * k }, $0) + k }
+  do print(outer(2))
+  do print(twice(adder(3), 4))
+  do print(adder(0.5)(4))
+  do print(adder(to<u8>(255))(4))
+  do print(same(2, 3))
+  do print(same(2.5, 3))
+  for i in 0 .. 3
+    let g = ${ $0 + i }
+    do print(twice(g, 10))
+  let fac = ${ $1 <= 1 ? 1 : $1 * $0($0, $1 - 1) }
+  do print(fac(fac, 5))
+  let u64 big = 20
+  do print(fac(fac, big))

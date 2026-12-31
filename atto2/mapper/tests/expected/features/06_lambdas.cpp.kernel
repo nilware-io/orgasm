@@ -1,0 +1,22 @@
+atto kernel 2
+unit 06_lambdas.cpp
+
+fn int f(int a, int b)
+  let auto l0 = [] { return 1; }
+  let auto l1 = [&a, b]() mutable -> int {...}
+    lam
+      do a = ++b
+      return a
+  let auto l2 = [=, &a](auto x) { return x + b + a; }
+  let auto l3 = [p = a + 1, &q = b] { return p + q; }
+  let auto l4 = []<class T, int N>(T (&)[N]) noexcept { return N; }
+  let auto l5 = [](auto... xs) constexpr { return (xs + ... + 0); }
+  let auto l6 = []<class T>(T t) requires(sizeof(T) > 1) { return t; }
+  let int arr[3]{}
+  return l0() + l1() + l2(1) + l3() + l4(arr) + l5(1, 2) + l6(3)
+type struct S
+  var int m
+  fn auto g()
+    return [this] { return m; }
+  fn auto h()
+    return [*this] { return m; }

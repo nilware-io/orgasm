@@ -1,0 +1,4 @@
+atto kernel 2
+unit edge_only_comment.cpp
+
+note // only a comment

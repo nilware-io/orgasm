@@ -1,0 +1,24 @@
+atto core 1
+unit names
+
+fn main_l4(x)
+  return x + 1
+
+fn class(int double, new)
+  let int std = double
+  let errno = new * 2
+  let atto = std + 1
+  do print(atto)
+  return errno
+
+fn main()
+  let namespace = ${ $0 * 3 }
+  do print(namespace(2))
+  do print(main_l4(4))
+  do print(class(1, 2.5))
+  let v_v = 1.5
+  let int self = 3
+  let p0 = ${ $0 + self }
+  do print(p0(2))
+  let int t1 = 4
+  do print(t1 * class(t1, t1))

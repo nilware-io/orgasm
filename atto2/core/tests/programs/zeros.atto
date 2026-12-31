@@ -1,0 +1,17 @@
+atto core 1
+unit zeros
+
+fn main()
+  var int zero = 0
+  var float x = 0.0
+  do print(to<float>(0) - to<float>(zero))
+  do print(to<f32>(0) - to<f32>(zero))
+  do print(-to<float>(zero))
+  do print(to<float>(zero) * to<float>(-1))
+  do print(-(to<float>(zero) - to<float>(zero)))
+  do print(-to<float>(zero) + to<float>(zero))
+  do print(-to<float>(zero) - to<float>(zero))
+  x -= to<float>(zero)
+  do print(x)
+  do print(-(to<f32>(0) + -to<f32>(zero)))
+  do print(to<f64>(0) / to<f64>(4) + -to<f64>(zero))
