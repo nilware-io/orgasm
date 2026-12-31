@@ -3,10 +3,12 @@
  * the text alone. It has no classes, no questions and no order; it only compares types that are
  * already there. So it says whether an accepted program is right, not how it was found.
  */
-import { fits, isNumber, isWhole } from '../src/number.ts';
+import { ARITH, fits, isFraction, isNumber, isWhole } from '../src/number.ts';
 import type { Checked, Instance } from '../src/check.ts';
 import { makeType, type Type } from '../src/solve.ts';
 import { ALIAS, type Expr, type Stmt, type TypeText } from '../src/syntax.ts';
+
+const gives = (op: string, t: string): boolean => op === '/' ? isFraction(t) : op === '%' || op === 'div' ? isWhole(t) : isNumber(t);
 
 export function verify(c: Checked): string[] {
   const wrong: string[] = [];
@@ -49,10 +51,10 @@ export function verify(c: Checked): string[] {
           const a = expr(e.a), b = expr(e.b);
           if (e.op === '&&' || e.op === '||') {
             [a, b, t].forEach(x => has(e.id, x, 'bool'));
-          } else if ('+-*/%'.includes(e.op)) {
+          } else if (ARITH.includes(e.op)) {
             same(e.id, a, b);
             same(e.id, a, t);
-            if (!(e.op === '%' ? isWhole(t.head) : isNumber(t.head))) fail(e.id, `${t.key} has no ${e.op}`);
+            if (!gives(e.op, t.head)) fail(e.id, `${t.key} has no ${e.op}`);
           } else {
             has(e.id, t, 'bool');
             const equal = e.op === '==' || e.op === '!=', option = a.head === 'option' || b.head === 'option';
@@ -91,7 +93,9 @@ export function verify(c: Checked): string[] {
           if (s.local!.kind === 'number') return;
           if (s.type) written(s.type, T(s.id), s.id);
           return same(s.id, T(s.id), value(s.e));
-        case 'set': return same(s.id, T(s.local!.key), value(s.e));
+        case 'set':
+          if (s.op !== '=' && !gives(s.op.slice(0, -1), T(s.local!.key).head)) fail(s.id, `no ${s.op}`);
+          return same(s.id, T(s.local!.key), value(s.e));
         case 'do': expr(s.e); return;
         case 'return': return s.e ? same(s.id, i.result, value(s.e)) : has(s.id, i.result, 'void');
         case 'if':

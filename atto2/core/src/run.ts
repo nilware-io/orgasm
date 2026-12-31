@@ -27,8 +27,8 @@ export function wrap(x: bigint, t: string): bigint {
 export function arith(op: string, a: Value, b: Value, t: string): Value {
   if (isWhole(t)) {
     const [x, y] = [a as bigint, b as bigint];
-    if ((op === '/' || op === '%') && y === 0n) throw new Stopped('division by zero');
-    return wrap(op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : op === '/' ? x / y : x % y, t);
+    if ((op === 'div' || op === '%') && y === 0n) throw new Stopped('division by zero');
+    return wrap(op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : op === 'div' ? x / y : x % y, t);
   }
   const [x, y] = [a as number, b as number];
   const r = op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : x / y;
@@ -148,7 +148,7 @@ class Machine {
       case 'set': {
         const key = s.local!.key, v = this.expr(s.e, f);
         const t = f.i.types.get(key)!.head;
-        f.vars.set(key, s.op === '=' ? v : this.at(s.line, () => arith(s.op[0], f.vars.get(key), v, t)));
+        f.vars.set(key, s.op === '=' ? v : this.at(s.line, () => arith(s.op.slice(0, -1), f.vars.get(key), v, t)));
         return null;
       }
       case 'do': this.expr(s.e, f); return null;
@@ -176,13 +176,13 @@ class Machine {
         }
         return null;
       }
-      case 'note': return null;
+      case 'note': case 'bad': return null;
     }
   }
 }
 
 export function run(c: Checked, limits: { steps?: number; depth?: number } = {}): Outcome {
-  if (c.errors.length || !c.main) throw new Error('only a program without errors, with a main, can run');
+  if (c.errors.length || c.stopped || !c.main) throw new Error('only a program without errors, with a main, can run');
   const m = new Machine(c, limits.steps ?? Infinity, limits.depth ?? Infinity);
   try {
     m.call(c.main, undefined, []);

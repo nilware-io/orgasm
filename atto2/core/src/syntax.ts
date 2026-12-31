@@ -7,8 +7,9 @@
  *
  * Errors
  * ------
- * A syntax error ends the function it is in and nothing else. The function stays in the tree with
- * `broken` set, so that its callers are checked without a second error.
+ * A line that cannot be read becomes a line of the kind `bad`, with its text and the lines below it, and
+ * the reader goes on. Each such line has one error. The function has `broken` set, so that its callers are checked without a
+ * second error. Only a header that cannot be read takes its function out of the tree. So a view can draw a program while a person types.
  *
  * Places
  * ------
@@ -56,7 +57,8 @@ export type Stmt = Place & { tag?: string } & (
   | { k: 'if'; arms: Arm[]; other?: { tag?: string; body: Stmt[] } }
   | { k: 'while'; e: Expr; body: Stmt[] }
   | { k: 'for'; name: string; a: Expr; b: Expr; body: Stmt[]; local?: Local }
-  | { k: 'note'; text: string });
+  | { k: 'note'; text: string }
+  | { k: 'bad'; text: string; body: Stmt[]; word?: 'let' | 'var'; name?: string; local?: Local });
 
 export interface Param extends Place { type?: TypeText; name: string; local?: Local }
 
@@ -70,9 +72,10 @@ export interface Fault { code: string; text: string; node: string; line: number;
 export interface Unit { name: string; fns: Fn[]; errors: Fault[] }
 
 export const SCALAR = ['s8', 's16', 's32', 's64', 'u8', 'u16', 'u32', 'u64', 'f32', 'f64', 'bool'];
-export const ALIAS: Record<string, string> = { int: 's32', float: 'f32' };
+/** Without a prototype: a program may write `constructor` where a type stands. */
+export const ALIAS: Record<string, string> = Object.assign(Object.create(null), { int: 's32', float: 'f32' });
 const WORDS = new Set([...SCALAR, ...Object.keys(ALIAS), 'void', 'option', 'fn', 'let', 'var', 'do', 'return', 'break',
-  'continue', 'if', 'elif', 'else', 'while', 'for', 'in', 'note', 'true', 'false', 'to', 'some', 'none', 'print']);
+  'continue', 'if', 'elif', 'else', 'while', 'for', 'in', 'note', 'true', 'false', 'to', 'some', 'none', 'print', 'div']);
 
 interface Token { t: 'number' | 'name' | 'mark' | 'tag' | 'end'; v: string; at: number }
 class SyntaxFault extends Error {
@@ -102,9 +105,12 @@ function tokens(text: string, from: number, line: number): Token[] {
   }
 }
 
-/** How deep expressions and blocks may stand inside each other, and how long one chain of operators may be. C++ compilers have such limits too. */
+/**
+ * How deep expressions and blocks may stand inside each other in the text, and how many levels the tree of an expression may have. In
+ * `a + b + c` each operator is one more level. C++ compilers have such limits too, and a browser has little room for calls.
+ */
 export const NESTED = 50;
-export const CHAIN = 1000;
+export const LEVELS = 250;
 
 interface Line { depth: number; text: string; line: number }
 
@@ -163,19 +169,22 @@ class Reader {
     return x;
   }
   expr(): Expr {
-    return this.inside(() => {
+    const start = this.now, e = this.inside((): Expr => {
       const p = this.place(), c = this.or();
       if (!this.eat('?')) return c;
       const a = this.expr();
       this.need(':');
       return { ...p, k: 'choice', c, a, b: this.expr() };
     });
+    if (!this.depth && deeper(e, LEVELS)) this.long(start);
+    return e;
   }
+  long(t: Token): never { throw new SyntaxFault(`this expression has more than ${LEVELS} levels, and each operator in a row is one; give a part of it a name`, this.line.line, t.at + 1, 'limit'); }
   chain(ops: string[], next: () => Expr, once = false): Expr {
     const p = this.place();
     let a = next(), count = 0;
-    while (this.now.t === 'mark' && ops.includes(this.now.v)) {
-      if (++count > CHAIN) throw new SyntaxFault(`more than ${CHAIN} operators in a row`, this.line.line, this.now.at + 1, 'limit');
+    while (this.now.t !== 'end' && ops.includes(this.now.v)) {
+      if (++count >= LEVELS) this.long(this.now);
       const op = this.toks[this.i++].v;
       a = { ...p, k: 'binary', op, a, b: next() };
       if (once) break;
@@ -185,6 +194,15 @@ class Reader {
   param(): Param {
     const p = this.place(), type = this.atType() ? this.type() : undefined;
     return { ...p, type, name: this.name() };
+  }
+  /** The sign of an assignment. `div=` is a word and a mark without a space between them. */
+  assign(): string | null {
+    const { v, at } = this.now, next = this.toks[this.i + 1];
+    if (v === 'div' && next?.v === '=' && next.at === at + 3) {
+      this.i += 2;
+      return 'div=';
+    }
+    return ['=', '+=', '-=', '*=', '/=', '%='].includes(v) ? this.toks[this.i++].v : null;
   }
   /** `x, int y ->` at the start of a lambda. */
   names(): Param[] | undefined {
@@ -201,7 +219,7 @@ class Reader {
   eq(): Expr { return this.chain(['==', '!='], () => this.rel(), true); }
   rel(): Expr { return this.chain(['<', '<=', '>', '>='], () => this.sum(), true); }
   sum(): Expr { return this.chain(['+', '-'], () => this.prod()); }
-  prod(): Expr { return this.chain(['*', '/', '%'], () => this.pre()); }
+  prod(): Expr { return this.chain(['*', '/', 'div', '%'], () => this.pre()); }
   pre(): Expr {
     const p = this.place();
     if (this.eat('-')) return { ...p, k: 'neg', a: this.inside(() => this.pre()) };
@@ -269,18 +287,56 @@ function header(r: Reader): Fn {
 }
 
 class Body {
-  lines: Line[]; i = 0;
+  lines: Line[]; i = 0; faults: { e: SyntaxFault; at?: Stmt }[] = [];
+  /** The depth at which an `if` could not be read, so that its `elif` and `else` get no error of their own. */
+  loose = -1;
   constructor(lines: Line[]) { this.lines = lines; }
   block(depth: number, above: Line): Stmt[] {
-    if (depth > NESTED) throw new SyntaxFault(`more than ${NESTED} blocks inside each other`, above.line, above.depth * 2 + 1, 'limit');
-    const out: Stmt[] = [];
-    while (this.i < this.lines.length && this.lines[this.i].depth >= depth) {
-      const line = this.lines[this.i];
-      if (line.depth > depth) throw new SyntaxFault('this line stands too deep', line.line, line.depth * 2 + 1);
-      out.push(this.stmt(depth));
+    const out: Stmt[] = [], more = () => this.i < this.lines.length && this.lines[this.i].depth >= depth;
+    const fault = (text: string, l: Line, code?: string) => { this.faults.push({ e: new SyntaxFault(text, l.line, l.depth * 2 + 1, code) }); };
+    if (depth > NESTED) {
+      fault(`more than ${NESTED} blocks inside each other`, above, 'limit');
+      while (more()) this.i++;
+      return out;
     }
-    if (!out.length) throw new SyntaxFault('a block needs at least one line', above.line, above.depth * 2 + 1);
+    while (more()) {
+      const line = this.lines[this.i], word = /^ *([a-z]*)/.exec(line.text)![1], arm = word === 'elif' || word === 'else';
+      if (line.depth > depth) {
+        fault('this line stands too deep', line);
+        for (let l = line; l?.depth > depth; l = this.lines[this.i]) out.push(this.bad('', this.block(l.depth, above), l));
+        continue;
+      }
+      if (!arm) this.loose = -1;
+      else if (this.loose === depth) {
+        const at = this.unread(), own = this.faults.find(f => !f.at && f.e.line === at.line);
+        if (own) own.at = at;
+        out.push(at);
+        this.loose = depth;
+        continue;
+      }
+      const start = this.i;
+      try {
+        out.push(this.stmt(depth));
+      } catch (e) {
+        if (!(e instanceof SyntaxFault)) throw e;
+        this.i = start;
+        const at = this.unread();
+        this.faults.push({ e, at });
+        out.push(at);
+        if (word === 'if') this.loose = depth;
+      }
+    }
+    if (!out.length) fault('a block needs at least one line', above);
     return out;
+  }
+  bad(text: string, body: Stmt[], line: Line): Stmt {
+    const [, word, name] = /^(let|var)(?:@\w+)? [^=]*?([a-z_]\w*) *=(?!=)/.exec(text) ?? [];
+    return { id: '', line: line.line, column: line.depth * 2 + 1, k: 'bad', text, body, ...name && !WORDS.has(name) ? { word: word as 'let' | 'var', name } : {} };
+  }
+  /** The next line as it stands, with the lines below it. */
+  unread(): Stmt {
+    const line = this.lines[this.i++], below = this.lines[this.i]?.depth > line.depth;
+    return this.bad(line.text.trim(), below ? this.block(line.depth + 1, line) : [], line);
   }
   stmt(depth: number): Stmt {
     const line = this.lines[this.i++];
@@ -322,10 +378,23 @@ class Body {
       case 'if': return this.choice(r, p, line, depth);
       case 'elif': case 'else': return r.fail(`\`${word}\` without an \`if\` above it`);
     }
-    const name = r.name(), op = r.now.v;
-    if (!['=', '+=', '-=', '*=', '/=', '%='].includes(op)) r.fail('expected a line that starts with a word of atto, or an assignment');
-    r.i++;
+    const name = r.name(), op = r.assign();
+    if (!op) return r.fail('expected a line that starts with a word of atto, or an assignment');
     return whole({ ...p, k: 'set', name, op, e: r.expr() });
+  }
+  /** The first line of an `elif` or `else`, or null if it cannot be read. */
+  arm(line: Line, elif: boolean): { tag?: string; e?: Expr } | null {
+    try {
+      const r = new Reader(line);
+      r.i++;
+      const tag = r.tag(), e = elif ? r.expr() : undefined;
+      r.end();
+      return { tag, e };
+    } catch (e) {
+      if (!(e instanceof SyntaxFault)) throw e;
+      this.faults.push({ e });
+      return null;
+    }
   }
   choice(r: Reader, p: Place, line: Line, depth: number): Stmt {
     r.i++;
@@ -336,32 +405,45 @@ class Body {
       const next = this.lines[this.i];
       const word = next?.depth === depth ? /^ *(elif|else)\b/.exec(next.text)?.[1] : undefined;
       if (!word) return { ...p, tag, k: 'if', arms };
-      this.i++;
-      const q = new Reader(next);
-      q.i++;
-      const tag2 = q.tag();
-      if (word === 'elif') {
-        const e = q.expr();
-        q.end();
-        arms.push({ tag: tag2, e, body: this.block(depth + 1, next) });
-        continue;
+      const head = this.arm(next, word === 'elif');
+      if (!head) {
+        this.loose = depth;
+        return { ...p, tag, k: 'if', arms };
       }
-      q.end();
-      return { ...p, tag, k: 'if', arms, other: { tag: tag2, body: this.block(depth + 1, next) } };
+      this.i++;
+      const body = this.block(depth + 1, next);
+      if (!head.e) return { ...p, tag, k: 'if', arms, other: { tag: head.tag, body } };
+      arms.push({ tag: head.tag, e: head.e, body });
     }
   }
+}
+
+/** The expressions that stand directly in `e`, in the order of the text. */
+export function parts(e: Expr): Expr[] {
+  switch (e.k) {
+    case 'paren': case 'neg': case 'not': case 'some': case 'to': return [e.a];
+    case 'binary': return [e.a, e.b];
+    case 'choice': return [e.c, e.a, e.b];
+    case 'call': return [e.f, ...e.args];
+    case 'lambda': return [e.body];
+    default: return [];
+  }
+}
+
+/** Whether the tree of `e` has more than `most` levels. No recursion, because it is asked before that is known to be safe. */
+function deeper(e: Expr, most: number): boolean {
+  let level = [e];
+  for (let n = 0; level.length; n++) {
+    if (n === most) return true;
+    level = level.flatMap(parts);
+  }
+  return false;
 }
 
 /** Calls `f` for every expression below `e`, parents first. */
 export function walk(e: Expr, f: (e: Expr) => void): void {
   f(e);
-  switch (e.k) {
-    case 'paren': case 'neg': case 'not': case 'some': case 'to': walk(e.a, f); break;
-    case 'binary': walk(e.a, f); walk(e.b, f); break;
-    case 'choice': walk(e.c, f); walk(e.a, f); walk(e.b, f); break;
-    case 'call': walk(e.f, f); e.args.forEach(a => walk(a, f)); break;
-    case 'lambda': walk(e.body, f); break;
-  }
+  for (const x of parts(e)) walk(x, f);
 }
 
 export function walkBody(body: Stmt[], stmt: (s: Stmt) => void, expr: (e: Expr) => void): void {
@@ -379,7 +461,7 @@ export function walkBody(body: Stmt[], stmt: (s: Stmt) => void, expr: (e: Expr) 
       walkBody(s.body, stmt, expr);
     } else {
       if ('e' in s && s.e) walk(s.e, expr);
-      if (s.k === 'while') walkBody(s.body, stmt, expr);
+      if (s.k === 'while' || s.k === 'bad') walkBody(s.body, stmt, expr);
     }
   }
 }
@@ -405,39 +487,42 @@ export function parse(text: string): Unit {
   const name = /^unit ([a-z_][a-z0-9_]*(?:\/[a-z_][a-z0-9_]*)*)$/.exec(all[1] ?? '')?.[1];
   if (all[0] !== 'atto core 1') fault(new SyntaxFault('the first line must be `atto core 1`', 1, 1));
   else if (!name) fault(new SyntaxFault('the second line must be `unit` and a name', 2, 1));
-  if (!name || errors.length) return { name: name ?? '', fns, errors };
-  const groups: Line[][] = [];
-  const used = new Set<string>();
-  all.slice(2).forEach((text, i) => {
+  const groups: Line[][] = [], odd = new Map<Line, SyntaxFault>(), used = new Set<string>();
+  /** Without the first two lines the functions are read all the same. */
+  const start = errors.length ? all.findIndex(l => /^fn\b/.test(l)) : 2;
+  if (start >= 0) all.slice(start).forEach((text, i) => {
     if (!text.trim()) return;
-    const space = /^ */.exec(text)![0].length, line = { depth: space / 2, text, line: i + 3 };
+    const space = /^ */.exec(text)![0].length, line = { depth: space && Math.max(1, Math.floor(space / 2)), text, line: start + i + 1 };
+    if (space % 2) odd.set(line, new SyntaxFault('depth is two spaces for each level', line.line, 1));
     if (!space) groups.push([line]);
     else if (groups.length) groups.at(-1)!.push(line);
     else fault(new SyntaxFault('this line belongs to no function', line.line, 1));
   });
   for (const lines of groups) {
-    let fn: Fn | null = null;
+    let fn: Fn;
     try {
       fn = header(new Reader(lines[0]));
-      fns.push(fn);
-      for (const l of lines) if (!Number.isInteger(l.depth)) throw new SyntaxFault('depth is two spaces for each level', l.line, 1);
-      const body = new Body(lines);
-      body.i = 1;
-      fn.body = body.block(1, lines[0]);
-      const tags: [string | undefined, Place][] = [[fn.tag, fn]];
-      walkBody(fn.body, s => {
-        tags.push([s.tag, s]);
-        if (s.k === 'if') [...s.arms, s.other].forEach(a => tags.push([a?.tag, s]));
-      }, () => { });
-      for (const [tag, p] of tags) {
-        if (tag && used.has(tag)) throw new SyntaxFault(`the id @${tag} is used twice`, p.line, p.column);
-        if (tag) used.add(tag);
-      }
     } catch (e) {
-      fault(e, fn?.name);
-      if (fn) fn.broken = true;
+      fault(e);
+      continue;
     }
-    if (fn) number(fn);
+    fns.push(fn);
+    const body = new Body(lines), faults: { e: SyntaxFault; at?: Place }[] = body.faults;
+    body.i = 1;
+    fn.body = body.block(1, lines[0]);
+    for (const l of lines) if (odd.has(l)) faults.push({ e: odd.get(l)! });
+    const tags: [string | undefined, Place][] = [[fn.tag, fn]];
+    walkBody(fn.body, s => {
+      tags.push([s.tag, s]);
+      if (s.k === 'if') [...s.arms, s.other].forEach(a => tags.push([a?.tag, s]));
+    }, () => { });
+    for (const [tag, p] of tags) {
+      if (tag && used.has(tag)) faults.push({ e: new SyntaxFault(`the id @${tag} is used twice`, p.line, p.column), at: p });
+      if (tag) used.add(tag);
+    }
+    number(fn);
+    fn.broken = faults.length > 0;
+    faults.sort((a, b) => a.e.line - b.e.line || a.e.column - b.e.column).forEach(f => fault(f.e, (f.at ?? fn).id));
   }
-  return { name, fns, errors };
+  return { name: name ?? '', fns, errors };
 }

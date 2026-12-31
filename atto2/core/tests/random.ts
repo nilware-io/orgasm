@@ -69,8 +69,8 @@ class Writer {
           : [this.expr(t, d - 1, first && sure), this.expr(t, d - 1, !first && sure || !sure)];
       };
       if (q < 7 && this.numeric(t)) {
-        const op = this.pick(k === 'whole' ? ['+', '-', '*', '/', '%', '+'] : ['+', '-', '*', '/']);
-        if ((op === '/' || op === '%') && this.chance(0.8)) return `(${this.expr(t, d - 1, true)} ${op} ${this.chance(0.02) ? 0 : 1 + this.r.int(9)})`;
+        const op = this.pick(k === 'whole' ? ['+', '-', '*', 'div', '%', '+'] : k === 'fraction' ? ['+', '-', '*', '/'] : ['+', '-', '*']);
+        if (['/', 'div', '%'].includes(op) && this.chance(0.8)) return `(${this.expr(t, d - 1, true)} ${op} ${this.chance(0.02) ? 0 : 1 + this.r.int(9)})`;
         const [a, b] = two();
         return `(${a} ${op} ${b})`;
       }
@@ -183,7 +183,7 @@ class Writer {
     } else if (q < 8) {
       const v = this.vars.filter(v => v.set);
       if (!v.length) return this.stmt(depth, d);
-      const x = this.pick(v), op = this.numeric(x.type) && this.chance(0.6) ? this.pick(['+=', '-=', '*=']) : '=';
+      const x = this.pick(v), op = this.numeric(x.type) && this.chance(0.6) ? this.pick(['+=', '-=', '*=', this.kind(x.type) === 'fraction' ? '/=' : this.kind(x.type) === 'whole' ? 'div=' : '+=']) : '=';
       this.line(depth, `${x.name} ${op} ${this.expr(x.type, d, false)}`);
     } else if (q < 11) {
       const t = this.pick(this.pool().filter(t => this.numeric(t) || t === 'bool'));
@@ -352,7 +352,7 @@ export function wild(seed: number): string {
   const expr = (v: string[], f: typeof fns, d: number): string => {
     const k = r.next(), again = () => expr(v, f, d - 1);
     if (d <= 0 || k < 0.22) return r.next() < 0.6 ? pick(v) : number();
-    if (k < 0.55) return `(${again()} ${pick(['+', '-', '*', '/', '%'])} ${again()})`;
+    if (k < 0.55) return `(${again()} ${pick(['+', '-', '*', '/', 'div', '%'])} ${again()})`;
     if (k < 0.62) return `to<${pick(['f32', 'u8', 'int', 'f64'])}>(${pick(v)})`;
     if (k < 0.70) return `(${again()} ${pick(['<', '==', '!=', '>='])} ${again()} ? ${again()} : ${again()})`;
     if (k < 0.76) return `\${ $0 ${pick(['+', '*', '=='])} ${pick([...v, '1', '$0', '$1'])} }`;
@@ -398,7 +398,7 @@ export function rounds(seed: number): string {
   const expr = (d: number): string => {
     const k = r.int(9);
     if (d <= 0 || k < 3) return r.int(3) ? `$${2 + r.int(pins - 2)}` : number();
-    if (k < 6) return `(${expr(d - 1)} ${pick(['+', '*', '-', '/'])} ${expr(d - 1)})`;
+    if (k < 6) return `(${expr(d - 1)} ${pick(['+', '*', '-', pick(['/', 'div'])])} ${expr(d - 1)})`;
     if (k === 6) return `to<${pick(['int', 'u8', 'float', 'f64'])}>(${expr(d - 1)})`;
     if (k === 7) return `(${expr(d - 1)} ${pick(['<', '=='])} ${expr(d - 1)} ? ${expr(d - 1)} : ${expr(d - 1)})`;
     return `$0($0, $1 - 1, ${Array.from({ length: pins - 2 }, () => expr(d - 2)).join(', ')})`;

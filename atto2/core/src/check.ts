@@ -39,20 +39,32 @@
  * Nothing depends on the order of functions: groups are named by content, instances are numbered by
  * their types, and errors are sorted by place. `seed` shuffles all inner orders, for the tests.
  *
- * language.md 11.4.
+ * Errors, views and time
+ * ======================
+ * A function with an error still has types where they are known. Those of a function with a line that cannot be read, and of the
+ * lambdas in a function with an error, are only for people: `forView` finds them at the end, says nothing about errors, and has
+ * no part in anything else.
+ *
+ * `milliseconds` ends a check that takes too long. That is no error of the program and no limit of the language: `stopped`
+ * says that the answer is not complete, and nothing runs or is built from it.
+ *
+ * language.md 11.4 and 11.7.
  */
 import { compareAt, compareNodes, compareQuestions, makeType, OPEN, Random, Solver, LOOKS, atKey, typeName, RING, type Call, type Env, type Frame, type Graph, type Group, type Outcome, type Problem, type Question, type Silent, type Slot, type Summary, type Type, type World } from './solve.ts';
-import { exprText } from './print.ts';
-import { showExact } from './number.ts';
+import { exprText, typeText as writtenText } from './print.ts';
+import { isNumber, showExact } from './number.ts';
 import { resolve, returnsValue } from './names.ts';
-import { walkBody, type Fault, type Fn, type Lambda, type Place, type Unit } from './syntax.ts';
+import { walkBody, type Fault, type Fn, type Lambda, type Place, type TypeText, type Unit } from './syntax.ts';
 
 /** Instances of functions with a whole header inside each other; instances, and different finished calls, in a program. */
 const NESTED = 64;
 export const INSTANCES = 10_000, CALLS = 10_000;
 
 /** `numbers`: the values of the numbers in it that are written in another way, such as `1 / 2`. */
-export interface Need { text: string; node: string; trail: string[]; numbers: string[] }
+export interface Need { text: string; node: string; trail: string[]; numbers: string[]; ports: string[] }
+/** An open type of a header and what can stand there at most. The needs say it exactly. */
+export interface Open { name: string; fits: string }
+export interface Typed { node: string; name?: string; type: string }
 
 /** What a kept graph costs: its places, and the ways to them, which are long in deep calls. */
 const weight = (g: Graph) => g.nodes.reduce((n, x) => x.numbers.reduce((n, m) => n + m.at.trail.length, n + 1), 0) + g.questions.reduce((n, q) => n + q.at.trail.length, 0);
@@ -60,8 +72,10 @@ const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
 export interface FnInfo {
   fn: Fn; bad: boolean; closed: boolean; header: boolean; summary: Summary;
-  needs: Need[]; params: string[]; result: string; places: { node: string; name?: string; type: string }[];
+  needs: Need[]; params: string[]; result: string; open: Open[]; places: Typed[];
 }
+/** A lambda read by itself, with its own values open. The type of a place that it copies is the one of its function. */
+export interface LambdaInfo { lambda: Lambda; needs: Need[]; params: string[]; result: string; open: Open[]; places: Typed[] }
 
 export type Target = { print: true } | { print: false; to: Instance };
 
@@ -72,11 +86,16 @@ export interface Instance {
 }
 
 /** `late`: found in the second pass, so no list of needs showed it. */
-export interface CheckError extends Fault { trail: string[]; causes: string[]; late: boolean }
+export interface CheckError extends Fault { trail: string[]; causes: string[]; meets?: string; late: boolean }
 
 export interface Checked {
-  unit: Unit; places: Map<string, Place>; functions: FnInfo[]; instances: Instance[]; main: Instance | null; errors: CheckError[]; looks: number;
+  unit: Unit; places: Map<string, Place>; functions: FnInfo[]; lambdas: LambdaInfo[]; instances: Instance[]; main: Instance | null; errors: CheckError[]; looks: number;
+  /** The time was over before all was checked. */
+  stopped: boolean;
 }
+
+class OutOfTime extends Error { }
+export interface Options { seed?: number; milliseconds?: number }
 
 /** So many looks at questions for all calls that are solved by themselves. What is kept of them counts too, see `weight`. */
 const WORK = 400_000;
@@ -128,10 +147,12 @@ function components(names: string[], edges: (n: string) => string[]): string[][]
 export class Checker implements World {
   unit: Unit; random?: Random; fns = new Map<string, Fn>(); infos = new Map<string, FnInfo>(); lambdas = new Map<string, Lambda>();
   groups = new Map<string, Group>(); alone = new Set<string>(); places = new Map<string, Place>(); errors: CheckError[] = []; bad = new Set<string>();
-  late = false; outcomes = new Map<string, Outcome | 'bad'>(); endless = new Set<string>(); rings = new Map<string, Set<string>>(); current: Round | null = null; made = new Map<string, Map<string, boolean>>(); circles = [new Map<string, string[]>(), new Map<string, string[]>()]; work = 0; many = false; reaches = new Map<string, boolean>(); instances = new Map<string, Instance>(); parents = new Map<Instance, [Instance, string][]>(); looks = 0;
+  late = false; outcomes = new Map<string, Outcome | 'bad'>(); endless = new Set<string>(); rings = new Map<string, Set<string>>(); current: Round | null = null; made = new Map<string, Map<string, boolean>>(); circles = [new Map<string, string[]>(), new Map<string, string[]>()]; work = 0; many = false; reaches: Set<string> | null = null; instances = new Map<string, Instance>(); parents = new Map<Instance, [Instance, string][]>(); looks = 0;
+  ticks = 0; until = Infinity; described = new Map<string, LambdaInfo>(); later: (() => void)[] = [];
 
-  constructor(unit: Unit, seed?: number) {
+  constructor(unit: Unit, { seed, milliseconds }: Options = {}) {
     this.unit = unit;
+    if (milliseconds !== undefined) this.until = Date.now() + milliseconds;
     if (seed !== undefined) this.random = new Random(seed);
     for (const fault of [...unit.errors, ...resolve(unit)]) {
       this.errors.push({ ...fault, trail: [], causes: [], late: false });
@@ -150,6 +171,11 @@ export class Checker implements World {
     }
   }
 
+  tick = (): void => { if (!(this.ticks++ & 31) && Date.now() > this.until) throw new OutOfTime(); };
+  typed(node: string): TypeText | undefined {
+    const p = this.places.get(node);
+    return !p ? undefined : 'result' in p ? p.result as TypeText | undefined : 'type' in p && !('k' in p && p.k === 'to') ? p.type as TypeText | undefined : undefined;
+  }
   summary(fn: string): Summary { return this.infos.get(fn)!.summary; }
   lambda(id: string): Lambda { return this.lambdas.get(id)!; }
   group(fn: string): Group { return this.groups.get(fn)!; }
@@ -288,7 +314,7 @@ export class Checker implements World {
   report(p: Problem, before: string[] = []): void {
     const at = this.places.get(p.at.node)!;
     const causes = [...new Map(p.causes.map(c => [atKey(c), c])).values()].sort(compareAt).map(c => c.node);
-    this.errors.push({ code: p.code, text: p.text, node: p.at.node, line: at.line, column: at.column, trail: [...before, ...p.at.trail], causes: [...new Set(causes)], late: this.late });
+    this.errors.push({ code: p.code, text: p.text, node: p.at.node, line: at.line, column: at.column, trail: [...before, ...p.at.trail], causes: [...new Set(causes)], ...p.meets && { meets: p.meets.node }, late: this.late });
   }
 
   // First pass
@@ -308,7 +334,7 @@ export class Checker implements World {
       const group = { names: g, slots: this.slots(g) };
       g.forEach(n => this.groups.set(n, group));
     }
-    for (const n of this.alone) this.infos.set(n, { fn: this.fns.get(n)!, bad: false, closed: false, header: true, summary: this.headerOnly(n), needs: [], params: [], result: '', places: [] });
+    for (const n of this.alone) this.infos.set(n, { fn: this.fns.get(n)!, bad: false, closed: false, header: true, summary: this.headerOnly(n), needs: [], params: [], result: '', open: [], places: [] });
     return out;
   }
   loops(group: string[]): boolean {
@@ -328,7 +354,17 @@ export class Checker implements World {
   env(types: Map<string, number>, frame: Frame | null = null): Env {
     return { locals: new Map(), pins: [], types, mono: null, trail: [], frame, own: true };
   }
-  body(s: Solver, name: string, names: string[], slots: Slot[], c: number[]): void {
+  /** For a check that was stopped: a function as its header has it. */
+  unknown(f: Fn): FnInfo {
+    const s = new Solver(this), c = this.header(s, [f.name]), names = new Map(f.types.map((t, i) => [s.root(c[f.params.length + i]), t]));
+    s.apply();
+    return {
+      fn: f, bad: this.bad.has(f.name), header: this.alone.has(f.name), closed: false, summary: this.headerOnly(f.name), needs: [], open: [], places: [],
+      params: f.params.map((_, i) => s.show(c[i], names)), result: s.show(c.at(-1)!, names),
+    };
+  }
+  /** `loose`: also a function with lines that could not be read. */
+  body(s: Solver, name: string, names: string[], slots: Slot[], c: number[], loose = false): void {
     const f = this.fns.get(name)!, { start } = this.own(name, slots), n = f.params.length;
     const env = this.env(new Map(f.types.map((t, i) => [t, c[start + n + i]])), { head: 'fn:' + name, c: c.slice(start, start + n), result: c[start + n + f.types.length], up: null, all: c });
     if (this.loops(names)) env.mono = { names, c };
@@ -336,7 +372,7 @@ export class Checker implements World {
       env.locals.set(p.local!, c[start + i]);
       s.places.push({ id: p.id, c: c[start + i], name: p.name });
     });
-    s.body(f.body, env, c[start + n + f.types.length]);
+    if (!f.broken || loose) s.body(f.body, env, c[start + n + f.types.length]);
   }
   /** The body of a lambda, read by itself. */
   lambdaBody(s: Solver, l: Lambda, inside: number[], pins: number[], result: number): void {
@@ -423,38 +459,44 @@ export class Checker implements World {
     if (!found.length) found.push(...group.flatMap(n => this.uncalled(s, n, slots, c)));
     found.forEach(p => this.report(p));
     if (found.length || group.some(n => this.bad.has(n))) group.forEach(n => this.bad.add(n));
-    for (const n of group) this.infos.set(n, this.info(s, n, slots, c));
+    for (const n of group) {
+      this.infos.set(n, this.info(s, n, slots, c));
+      if (this.fns.get(n)!.broken) this.later.push(() => this.loose(n));
+      else if (found.length && !s.over) this.later.push(() => this.uncalled(s, n, slots, c));
+    }
   }
   info(s: Solver, name: string, slots: Slot[], c: number[]): FnInfo {
-    const { start, count } = this.own(name, slots), mine = c.slice(start, start + count), fn = this.fns.get(name)!, bad = this.bad.has(name);
-    const names = new Map<number, string>();
-    const label = (x: number, text: string) => {
-      const r = s.root(x);
-      if (s.head(r) === null && !names.has(r)) names.set(r, text);
-    };
-    fn.types.forEach((t, i) => label(mine[fn.params.length + i], t));
-    let next = 1;
+    const { start, count } = this.own(name, slots), mine = c.slice(start, start + count), fn = this.fns.get(name)!, bad = this.bad.has(name), alone = this.alone.has(name);
+    const names = this.names(s, name, slots, c), header = [...mine.slice(0, fn.params.length), mine.at(-1)!];
     const questions = s.over ? [] : this.belonging(s, mine);
-    const all = [...mine.slice(0, fn.params.length), mine.at(-1)!, ...questions.flatMap(q => q.c)];
-    for (const x of all) for (const v of s.vars(x)) if (!s.numbers[v].size || mine.some(m => s.vars(m).has(v))) {
-      if (names.has(v)) continue;
-      while (fn.types.includes(`T${next}`)) next++;
-      label(v, `T${next++}`);
-    }
-    const alone = this.alone.has(name);
     return {
-      fn, bad, header: alone, closed: !bad && mine.every(x => !s.vars(x).size), needs: s.over ? [] : needsOf(s, questions, names, mine),
-      params: mine.slice(0, fn.params.length).map(x => s.show(x, names)), result: s.show(mine.at(-1)!, names),
-      places: s.places.filter(p => p.id.startsWith(name + '#')).sort((a, b) => compareNodes(a.id, b.id)).map(p => ({ node: p.id, name: p.name, type: s.show(p.c, names) })),
+      fn, bad, header: alone, closed: !bad && mine.every(x => !s.vars(x).size),
+      ...describe(s, questions, names, header, [...fn.params.map(p => p.id), fn.id], mine), places: placesOf(s, names, name),
       summary: bad || alone ? this.headerOnly(name) : this.export(s, name, slots, c, questions),
     };
+  }
+  /** The names that people see for the open types of a function: its own `<T>`, and T1, T2 for the others. */
+  names(s: Solver, name: string, slots: Slot[], c: number[]): Map<number, string> {
+    const { start, count } = this.own(name, slots), mine = c.slice(start, start + count), fn = this.fns.get(name)!, names = new Map<number, string>();
+    fn.types.forEach((t, i) => {
+      const r = s.root(mine[fn.params.length + i]);
+      if (s.head(r) === null && !names.has(r)) names.set(r, t);
+    });
+    const questions = s.over ? [] : this.belonging(s, mine);
+    label(s, names, [...mine.slice(0, fn.params.length), mine.at(-1)!, ...questions.flatMap(q => q.c)], mine, new Set(fn.types));
+    return names;
   }
   /**
    * Reads each lambda of a function once by itself, so that one that is never called is checked too. What it copies from a lambda
    * around it is open then. If the function makes it with a type name `<T>` in such a place, it is read with that too.
    */
-  uncalled(s: Solver, name: string, slots: Slot[], c: number[]): Problem[] {
+  uncalled(s: Solver, name: string, slots: Slot[], c: number[], loose = false): Problem[] {
     const out: Problem[] = [], fn = this.fns.get(name)!, { start } = this.own(name, slots);
+    if (fn.broken && !loose) return out;
+    const lambdas: Lambda[] = [];
+    walkBody(fn.body, () => { }, e => { if (e.k === 'lambda') lambdas.push(e); });
+    if (!lambdas.length) return out;
+    const names = lambdas.every(l => this.described.has(l.id)) ? new Map<number, string>() : this.names(s, name, slots, c), taken = new Set([...fn.types, ...names.values()]), seen = new Map<string, string>();
     const local = new Map(s.places.filter(p => p.name).map(p => [p.id, p.c])), made = new Map<string, Map<string, number[]>>();
     if (s.names.length) s.parent.forEach((p, x) => {
       const head = p === x ? s.head(x) : null, inside = head?.startsWith('lambda:') ? s.inside(x) : [];
@@ -463,13 +505,13 @@ export class Checker implements World {
       made.set(head!.slice(7), all.set(inside.map(i => s.root(i)).join(), inside));
     });
     const read = (e: Lambda, given?: number[]): Problem[] => {
-      const t = new Solver(this, this.random), open: number[] = [], taken = new Map<number, number>();
+      const t = new Solver(this, this.random), open: number[] = [], here = new Map<number, number>(), copied: [number, string][] = [];
       t.limit = LOOKS / 10;
       const take = (x: number, node: string): number => {
-        const r = s.root(x), old = taken.get(r), h = s.head(r);
+        const r = s.root(x), old = here.get(r), h = s.head(r);
         if (old !== undefined) return old;
         const c = h === null ? t.fresh() : t.known(h, [], { node, trail: [] });
-        taken.set(r, c);
+        here.set(r, c);
         if (h === null) open.push(c);
         else t.heads[c].get(h)!.of = s.inside(r).map(i => take(i, node));
         return c;
@@ -477,6 +519,7 @@ export class Checker implements World {
       const inside = given?.map((x, i) => take(x, e.copies[i]?.key ?? fn.id)) ?? e.copies.map(l => {
         if (local.has(l.key)) return take(local.get(l.key)!, l.key);
         open.push(t.fresh());
+        if (seen.has(l.key)) copied.push([open.at(-1)!, seen.get(l.key)!]);
         return open.at(-1)!;
       });
       if (!given) {
@@ -484,37 +527,68 @@ export class Checker implements World {
         if (this.loops(this.group(name).names) && this.group(name).names.some(n => e.calls.has(n))) inside.push(...c.map(x => take(x, fn.id)));
       }
       const pins = Array.from({ length: e.pins }, () => t.fresh()), r = t.fresh();
-      for (const n of s.names) if (s.head(n.c) === null && taken.has(s.root(n.c))) t.names.push({ ...n, c: taken.get(s.root(n.c))! });
+      for (const n of s.names) if (s.head(n.c) === null && here.has(s.root(n.c))) t.names.push({ ...n, c: here.get(s.root(n.c))! });
       this.lambdaBody(t, e, inside, pins, r);
       this.solved(t, [...open, ...pins, r]);
+      if (!given && !this.described.has(e.id)) {
+        const known = new Map([...copied, ...[...names].flatMap(([x, n]) => here.has(x) ? [[here.get(x)!, n] as [number, string]] : [])].filter(([x]) => t.head(x) === null).map(([x, n]) => [t.root(x), n]));
+        const mine = [...pins, r], questions = t.over ? [] : this.belonging(t, mine);
+        label(t, known, [...mine, ...questions.flatMap(q => q.c)], mine, taken);
+        const info = { lambda: e, ...describe(t, questions, known, mine, [...pins.map((_, i) => e.params?.[i].id ?? e.id), e.id], mine), places: placesOf(t, known, name) };
+        this.described.set(e.id, info);
+        info.places.forEach(p => { if (p.name) seen.set(p.node, p.type); });
+      }
       if (t.over) return [];
       t.verdict();
       if (!t.problems.length) t.fixed(() => e.id);
       return t.problems;
     };
-    walkBody(fn.body, () => { }, e => {
-      if (e.k !== 'lambda') return;
+    lambdas.forEach(e => {
       const found = read(e);
       out.push(...found.length ? found : [...made.get(e.id)?.values() ?? []].flatMap(inside => read(e, inside)));
     });
     return out;
   }
 
+  /** Types for a function with lines that could not be read. */
+  loose(name: string): void {
+    const s = new Solver(this, this.random), slots = this.slots([name]), c = this.header(s, [name]);
+    s.limit = LOOKS / 10;
+    this.body(s, name, [name], slots, c, true);
+    this.solved(s, c);
+    if (s.over) return;
+    s.verdict();
+    const info = this.infos.get(name)!, found = this.info(s, name, slots, c);
+    Object.assign(info, { params: found.params, result: found.result, needs: found.needs, open: found.open, places: found.places });
+    this.uncalled(s, name, slots, c, true);
+  }
+  /** What only people look at. It must not change what was found, so the counts of the limits are put back. */
+  forView(): void {
+    if (this.many) return;
+    const { work } = this;
+    this.later.forEach(f => {
+      this.many = false;
+      this.work = 0;
+      f();
+    });
+    this.work = work;
+    this.many = false;
+  }
+
   // Second pass
 
   /** A function that calls, on any way, one with an error. Its instances give types and no errors. */
   touched(fn: string): boolean {
-    if (!this.reaches.size) for (const n of this.fns.keys()) {
-      const seen = new Set<string>(), todo = [n];
-      while (todo.length) {
-        const x = todo.pop()!;
-        if (seen.has(x)) continue;
-        seen.add(x);
-        todo.push(...[...this.fns.get(x)!.mentions].filter(m => this.fns.has(m)));
+    if (!this.reaches) {
+      const by = new Map<string, string[]>(), todo = [...this.bad];
+      for (const f of this.fns.values()) for (const m of f.mentions) by.get(m)?.push(f.name) ?? by.set(m, [f.name]);
+      this.reaches = new Set();
+      for (let x = todo.pop(); x !== undefined; x = todo.pop()) if (!this.reaches.has(x)) {
+        this.reaches.add(x);
+        todo.push(...by.get(x) ?? []);
       }
-      this.reaches.set(n, [...seen].some(x => this.bad.has(x)));
     }
-    return this.reaches.get(fn)!;
+    return this.reaches.has(fn);
   }
   instance(want: { fn: Fn | null; lambda: Lambda | null; binding: Type[]; inside: Type[]; args: Type[]; result: Type }, nesting: number): Instance {
     const key = want.fn ? makeType(`fn:${want.fn.name}`, want.binding).key
@@ -633,8 +707,19 @@ export class Checker implements World {
   }
 
   run(): Checked {
-    this.order().forEach(g => this.first(g));
-    this.second();
+    let stopped = false;
+    try {
+      this.order().forEach(g => this.first(g));
+      this.second();
+      this.forView();
+    } catch (e) {
+      if (!(e instanceof OutOfTime)) throw e;
+      stopped = true;
+      this.until = Infinity;
+      this.instances.clear();
+      this.current = null;
+      for (const f of this.fns.values()) if (!this.infos.get(f.name)?.result) this.infos.set(f.name, this.unknown(f));
+    }
     if (this.many) {
       const at = this.unit.fns.find(f => f.name === 'main') ?? this.unit.fns[0];
       this.errors = [];
@@ -651,15 +736,80 @@ export class Checker implements World {
     const errors = all.filter(e => !once.has(words(e)) && once.add(words(e)));
     const instances = [...this.instances.values()].sort((a, b) => compareNodes(a.fn?.id ?? a.lambda!.id, b.fn?.id ?? b.lambda!.id) || a.no - b.no);
     const functions = [...new Set(this.unit.fns.map(f => f.name))].map(n => this.infos.get(n)!);
-    return { unit: this.unit, places: this.places, functions, instances, errors, main: instances.find(i => i.fn?.name === 'main') ?? null, looks: this.looks + this.work };
+    const lambdas = [...this.described.values()].sort((a, b) => compareNodes(a.lambda.id, b.lambda.id));
+    return { unit: this.unit, places: this.places, functions, lambdas, instances, errors, stopped, main: instances.find(i => i.fn?.name === 'main') ?? null, looks: this.looks + this.work };
   }
+}
+
+/** Names for the open classes in `from`, in this order. A number that a use has no part in needs none. */
+function label(s: Solver, names: Map<number, string>, from: number[], mine: number[], taken: Set<string>): void {
+  let next = 1;
+  for (const x of from) for (const v of s.vars(x)) if (!names.has(v) && (!s.numbers[v].size || mine.some(m => s.vars(m).has(v)))) {
+    while (taken.has(`T${next}`)) next++;
+    taken.add(`T${next}`);
+    names.set(v, `T${next}`);
+  }
+}
+/**
+ * A type for people. Two lambdas have two names here, their places. A place where two types met has the type that is `written` there,
+ * or else both and a question mark, `float or int?`.
+ */
+function shown(s: Solver, c: number, names: Map<number, string>, written?: TypeText): string {
+  const all = s.types(c);
+  if (all.length > 1) return written ? writtenText(written) : `${all.join(' or ')}?`;
+  if (!all.length && s.lost(c)) return written ? writtenText(written) : '?';
+  return s.head(c)?.startsWith('lambda:') ? `lambda ${s.head(c)!.slice(7)}` : s.show(c, names);
+}
+
+function placesOf(s: Solver, names: Map<number, string>, fn: string): Typed[] {
+  return s.places.filter(p => p.id.startsWith(fn + '#')).sort((a, b) => compareNodes(a.id, b.id)).map(p => ({ node: p.id, name: p.name, type: shown(s, p.c, names, s.world.typed(p.id)) }));
+}
+/** What people read about a header: `header` are its parameters and its result, `ports` their places. */
+function describe(s: Solver, questions: Question[], names: Map<number, string>, header: number[], ports: string[], mine: number[]): { params: string[]; result: string; needs: Need[]; open: Open[] } {
+  const types = header.map((x, i) => shown(s, x, names, s.world.typed(ports[i]))), at = new Map<number, Set<number>>();
+  header.forEach((x, i) => {
+    s.world.tick();
+    const port = ports.indexOf(ports[i]);
+    s.vars(x).forEach(v => { at.get(v)?.add(port) ?? at.set(v, new Set([port])); });
+  });
+  const near = (q: Question) => {
+    s.world.tick();
+    return [...new Set(q.c.flatMap(c => [...s.vars(c)].flatMap(v => [...at.get(v) ?? []])))].sort((a, b) => a - b).map(i => ports[i]);
+  };
+  return { params: types.slice(0, -1), result: types.at(-1)!, needs: s.over ? [] : needsOf(s, questions, names, mine, near), open: s.over ? [] : openOf(s, questions, names) };
+}
+
+/** Kinds of types, one bit each. */
+const W = 1, F = 2, B = 4, O = 8, CALLED = 16, NUMBER = W | F, ALL = 31;
+const FITS: Record<number, string> = {
+  0: 'nothing', [ALL]: 'any type', [NUMBER | B | O]: 'number, bool or option', [NUMBER | O]: 'number or option', [F | O]: 'fraction or option', [B | O]: 'bool or option', [NUMBER | B]: 'number or bool',
+  [NUMBER]: 'number', [W]: 'whole number', [F]: 'fraction', [B]: 'bool', [O]: 'option', [CALLED]: 'function',
+};
+/** The needs as one word for each open type. It never leaves out a type that fits. */
+function openOf(s: Solver, questions: Question[], names: Map<number, string>): Open[] {
+  const most = new Map<number, number>(), only = (c: number, kinds: number) => { most.set(s.root(c), (most.get(s.root(c)) ?? ALL) & kinds); };
+  const written = (c: number) => s.exacts(s.root(c)).some(n => n.value.point || n.value.d !== 1n) ? F : s.hasNumber(c) || isNumber(s.head(c) ?? '') ? NUMBER : ALL;
+  const beside = (kinds: number) => kinds === ALL ? NUMBER | B | O : kinds | O;
+  for (const q of questions) {
+    if (q.k === 'arith') q.c.forEach(c => only(c, q.op === '/' ? F : q.op === 'div' || q.op === '%' ? W : NUMBER));
+    else if (q.k === 'compare') q.c.forEach((c, i) => only(c, q.op !== '==' && q.op !== '!=' ? NUMBER : beside(written(q.c[1 - i]))));
+    else if (q.k === 'whole') only(q.c[0], W);
+    else if (q.k === 'convert') q.c.forEach(c => only(c, NUMBER));
+    else if (q.k === 'print' || q.k === 'plain') only(q.c[0], NUMBER | B);
+    else if (q.k === 'call') only(q.c[0], CALLED);
+  }
+  return [...names].filter(([c]) => s.root(c) === c && s.head(c) === null).map(([c, name]) => {
+    if (s.numbers[c].size) only(c, written(c));
+    const kinds = most.get(c) ?? ALL;
+    return { name, fits: FITS[kinds] ?? 'nothing' };
+  });
 }
 
 /**
  * The questions of a function as text. A call says what it gives if something else speaks of that too. Then the numbers that a
  * named type has to hold and that no text shows yet.
  */
-function needsOf(s: Solver, questions: Question[], names: Map<number, string>, header: number[]): Need[] {
+function needsOf(s: Solver, questions: Question[], names: Map<number, string>, header: number[], near: (q: Question) => string[]): Need[] {
   const show = (c: number) => s.show(c, names), out = new Map<string, Need>(), result = (q: Question) => s.root(q.c.at(-1)!);
   const calls = new Map<number, Question[]>(), prints = new Map<number, Question>(), seen = new Set(header.map(c => s.root(c)));
   for (const q of questions) {
@@ -686,17 +836,18 @@ function needsOf(s: Solver, questions: Question[], names: Map<number, string>, h
     else if (q.k === 'header') text = `${q.op}(${q.c.map(show).join(', ')})`;
     else if (q.k === 'call') text = alone(r) ? prints.has(r) ? '' : callText(q) + (s.head(r) ? ` gives ${show(r)}` : '') : `${callText(q)} gives ${show(r)}`;
     else if (!seen.has(r) && !calls.has(r)) text = `${show(a)} is a value`;
-    if (text && !out.has(text)) out.set(text, { text, node: q.at.node, trail: q.at.trail, numbers });
+    if (text && !out.has(text)) out.set(text, { text, node: q.at.node, trail: q.at.trail, numbers, ports: near(q) });
   }
   for (const [c, name] of names) if (s.head(c) === null) for (const n of s.exacts(c).sort((a, b) => compareAt(a.at, b.at))) {
     const value = showExact(n.value), text = `${name} holds ${value}`;
-    if (!said.has(`${c} ${value}`) && !out.has(text)) out.set(text, { text, node: n.at.node, trail: n.at.trail, numbers: [value] });
+    if (!said.has(`${c} ${value}`) && !out.has(text)) out.set(text, { text, node: n.at.node, trail: n.at.trail, numbers: [value], ports: near({ c: [c] } as Question) });
   }
   return [...out.values()];
 }
 
 export const typeText = (t: Type): string => typeName(t.head, t.of.map(typeText));
 
-export function check(unit: Unit, options: { seed?: number } = {}): Checked {
-  return new Checker(unit, options.seed).run();
+/** `milliseconds`: stop after about so long, with `stopped` set in the answer. `seed` shuffles inner orders, for tests. */
+export function check(unit: Unit, options: Options = {}): Checked {
+  return new Checker(unit, options).run();
 }

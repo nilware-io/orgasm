@@ -54,19 +54,19 @@ let c = same(some(3))              x is an option<int> here: "a 3 is in it"
   `f32` are errors [ran].
 - A number with a point or an exponent, or one that is not whole, fits only `f32` and `f64`. It is rounded once, to the nearest value.
 - A number is exact and has no sign of its own for zero: `-0.0` is 0. A `-` on a value that has a type can give -0.
-- **Numbers written together are computed exactly first.** `1/2` is one half; as an `int` it is an error and never silently 0 [ran]. *Part of
-  question 1.*
+- **Numbers written together are computed exactly first.** `1/2` is one half; as an `int` it is an error and never silently 0 [built].
 - **`let n = 5` names the number.** Each reader gives it its own type: one `n` can go to a `u8` and to an `f32` [built]. `var m = 5` is storage and has one type. So a `let` of
   numbers is safe from what a far line does with it, and a `var` is not (section 6).
-- **The sign `/` has two meanings**: between exact numbers and between fractions it divides, between whole numbers it cuts off. So the same text can give another value after a harmless looking
-  edit, and nothing is reported [built]. With `let bits = 7`, `bits / 2` is 3.5. With `var bits = 7` it is 3. `half(bits)`, where `half(n)` returns `n / 2`, is 3 too. *Two signs would end this;
-  it is question 1 for the owner, `design.md` 12.*
-- **If nothing else decides**, a whole number becomes `int`, and one with a point, or a fraction, `float`. This is the only default in atto. It is a fixed rule, the one
+- **Division has two signs** [built]. `/` divides and is for fractions: `7 / 2` is 3.5, and `4 / 2` is 2.0, a fraction too. `div` cuts off and is for whole numbers: `7 div 2` is 3. `%` is the rest of `div`. The wrong
+  sign is an error that names the other one: *int has no /, that is for fractions; div cuts off, or convert to a fraction first*. A `/` between whole numbers therefore needs a conversion, `to<float>(a) / to<float>(b)`.
+- **So a number may be moved, and the division stays the same division.** Put `7` into a `let`, a `var` or a parameter: `7 / 2`, `bits / 2` and `half(bits)` are all 3.5. If the new place has a whole type, there is an error and never another
+  result. What a type does to every value still happens: a whole type wraps, and a fraction is rounded in its last digits. An exact number has neither.
+- **If nothing else decides**, a whole number becomes `int`. One with a point, a fraction, or one that `/` divides becomes `float`: after `var bits = 7`, a line with `bits / 2` makes `bits` a `float`. This is the only default in atto. It is a fixed rule, the one
   behind `same(5)` and `same(2.0)`. If the number does not fit, as `3000000000` in an `int`, the person has to write a type.
 
 ## 4. Operators and conversions [core]
 
-- `+ - * / %` take two operands of one type and give that type. `s8 + s8` is `s8`. Comparisons take two operands of one type and give `bool`.
+- `+ - * / div %` take two operands of one type and give that type. `s8 + s8` is `s8`. `/` is for `f32` and `f64`, `div` and `%` for whole numbers. `div` has the rank of `*`, `/` and `%`: they are read from left to right. Comparisons take two operands of one type and give `bool`.
 - Conditions are `bool`. A number is not a condition: write `n != 0`.
 - With an operand of open type, `x * y` says "`x * y` must exist, and all three have one type". A later library can bring its own `*` for its own type. In `x * 2` the 2 takes the type of `x`,
   so a type without numbers, such as a vector, does not fit there.
@@ -90,8 +90,8 @@ let c = same(some(3))              x is an option<int> here: "a 3 is in it"
 fault; it existed because a solver should find the type. That reason is gone. The bare form also hid the types of numbers in one of the worked examples (section 13).
 
 **Today's silent widening** from `u8` to `u32` ends, and so does the step from an iterator to what it points at. **This takes away something that atto has now.** If widening stayed, a wire
-would mean "the same type or a smaller one", and types could not travel backwards. As a service the editor can write `to<u32>( )` itself when such a wire is dropped; it then stands in the file.
-*Question 3 for the owner, `design.md` 12.*
+would mean "the same type or a smaller one", and types could not travel backwards. **Decided: it is written, and the editor adds it.** When such a wire is dropped, the editor puts `to<u32>( )` into the file.
+That comes with editing, `design.md` 7, step 5; until then a person writes it.
 
 ## 5. Generic functions [core]
 
@@ -102,7 +102,7 @@ fn average<T>(T sum, n)            sum : T, needs  T / T
   return sum / to<T>(n)            n   : any type, converts to T
 
 average(10.0, count)               T is float     2.5
-average(10, count)                 T is int       2
+average(10, count)                 T is float     2.5, because / needs a fraction
 ```
 
 - **The list is computed and never stored.** A stored copy would become wrong with the next edit. It is shown at the port, and a click leads to the line that asks.
@@ -193,8 +193,8 @@ every `f(..)` may give another type. A chain of 12 functions like `fn g2(f, x)` 
 2. Wires, assignments, arguments and `return` say "same type". All these are joined, in both directions.
 3. An operator or a call is a *question*. It is answered as soon as its operands are known. All questions are answered **from one frozen state**, and the answers are
    applied together. Then again from 2.
-4. When nothing moves, the operands and the result of each `+ - * / %` that still waits become one type, and so do the operands of each `< <= > >=`. Then again from 2.
-5. When nothing moves, the numbers that nothing decided become `int` or `float`, all at once. Then again from 2.
+4. When nothing moves, the operands and the result of each `+ - * / div %` that still waits become one type, and so do the operands of each `< <= > >=`. Then again from 2.
+5. When nothing moves, the numbers that nothing decided become `int` or `float` (section 3), all at once. Then again from 2.
 6. What is still open and touches a parameter is a requirement. Anything else is an error.
 
 Because of step 3 the order of functions and of all steps inside the checker cannot change a type [built: 132,000 shuffles of 6,600 random programs, no difference. In an older core 500,000 shuffles of other programs found none either, and there was a fault: near a limit the order decided. So this is a test, no proof].
@@ -207,8 +207,8 @@ sum = sum + level                  level : float
 ```
 
 **And what it costs.** In `var m = 1`, `let h = m * 200`, `do byte(m)` the last line makes `m` and `h` a `u8`, and `h` can overflow. It is consistent, but a far use did
-it. **It also changes results of lines before it** [built]: after `var a = 200`, `print(a + a)` prints 400, and 144 as soon as a later line says `let u8 b = a`. After `var a = 1`, a later `a < 2.5` makes
-`a / 2` one half instead of 0. So the view shows every type that an edit has changed. *Question 2 for the owner, `design.md` 12.*
+it. **It also changes results of lines before it** [built]: after `var a = 200`, `print(a + a)` prints 400, and 144 as soon as a later line says `let u8 b = a`. **Decided: this is wanted, and the view
+shows every type that an edit has changed.** `changes` in the core finds them [built], 11.7. A division cannot change this way: `div` never becomes `/`.
 
 It is not the old resolve. That one had to guess, because C++ converts at almost every use. Here a use says exactly one type.
 
@@ -333,14 +333,14 @@ fn     = "fn" ["@" id] [type] name ["<" tname { "," tname } ">"] "(" [ param { "
 param  = [type] name
 block  = LF, then one or more lines that stand two spaces deeper
 line   = "let" [type] name "=" expr             | "var" [type] name "=" expr
-       | name ("=" | "+=" | "-=" | "*=" | "/=" | "%=") expr
+       | name ("=" | "+=" | "-=" | "*=" | "/=" | "div=" | "%=") expr
        | "do" expr      | "return" [expr]       | "break" | "continue"
        | "if" expr block { "elif" expr block } [ "else" block ]
        | "while" expr block                     | "for" name "in" expr ".." expr block
        | "note" text
 expr   = or [ "?" expr ":" expr ]               or  = and { "||" and }        and = eq { "&&" eq }
 eq     = rel [ ("==" | "!=") rel ]              rel = sum [ ("<" | "<=" | ">" | ">=") sum ]
-sum    = prod { ("+" | "-") prod }              prod = pre { ("*" | "/" | "%") pre }
+sum    = prod { ("+" | "-") prod }              prod = pre { ("*" | "/" | "div" | "%") pre }
 pre    = ("-" | "!") pre | post                 post = prim { "(" [ expr { "," expr } ] ")" }
 prim   = number | "true" | "false" | name | pin | "(" expr ")" | "to<" type ">(" expr ")" | "${" [ param { "," param } "->" ] expr "}"
        | "some(" expr ")" | "none"
@@ -352,6 +352,7 @@ name   = a small letter or "_", then letters, digits or "_"; not a word used abo
 
 - UTF-8, LF, one LF at the end. The header takes `void` as a result type too. An `if`, its `elif`s and its `else` stand at one depth.
 - The first line differs from the `atto 2` of `kernel.md` on purpose: that is another format.
+- `div` is a word like `let`, so nothing else can have this name. `div=` is written without a space.
 - `fmt` prints one space between tokens where the examples have one, keeps parentheses, and keeps the chosen spelling of a type (`int` or `s32`).
 - Any line may have an id, `@` and 4 or more of `0-9a-z`, directly after its first word: `let@k3f9 x = 1`. It is unique in the unit and has no effect on meaning.
 
@@ -367,13 +368,13 @@ name   = a small letter or "_", then letters, digits or "_"; not a word used abo
 - The named values of a lambda are parameters: they cannot be assigned, may have a type, and an inner lambda copies them like other locals.
 - **A lambda copies the locals it uses, when it is made.** It may use `let`s, parameters and `for` variables. Using a `var` is an error in the core, because "copy" and "shared"
   would differ, and the list that says which comes later (section 8).
-- `let n = E`, without a type, is a *named number* if `E` has only numbers, named numbers and `+ - * / %`, a prefix `-` and parentheses. Each reader then has the exact
+- `let n = E`, without a type, is a *named number* if `E` has only numbers, named numbers and `+ - * / div %`, a prefix `-` and parentheses. Each reader then has the exact
   value, with a type of its own.
 
 ### 11.3 Exact numbers
 
-An exact number is a fraction of two whole numbers, each of at most 4,096 bits; more is an error. `/` by zero is an error. `%` needs two whole numbers and has the sign of the
-left one. A result *has a point* if one of its parts had a point or an exponent.
+An exact number is a fraction of two whole numbers, each of at most 4,096 bits; more is an error. `/`, `div` and `%` by zero are errors. `div` and `%` need two whole numbers without a point; `div` cuts
+towards zero, and `%` has the sign of the left one. A result *has a point* if it comes from `/`, or if one of its parts had a point or an exponent. So `4 / 2` does not fit an `int`.
 
 `fits(v, T)`: for whole types, `v` is whole, has no point and lies in the range. For `f32` and `f64`: always, if `v` has a point or is not whole; otherwise only if the type holds
 it exactly. A value that rounds to infinity does not fit. Rounding is to nearest, ties to even.
@@ -407,7 +408,7 @@ the group's header, and so does a lambda whose body names such a function.** So 
 
 | Question | Waits until | Answer |
 |---|---|---|
-| *arith* | all operands are settled | two different known types: *two types*, here. Else join operands and result. Then it waits for the type, which must be a number type, for `%` a whole one |
+| *arith* | all operands are settled | two different known types: *two types*, here. Else join operands and result. Then it waits for the type, which must be a number type: for `/` a fraction, for `div` and `%` a whole one |
 | *compare* | the same | an `option` and something else: join what is inside with the other one. Else as *arith*. A number type; for `==` and `!=` also `bool` and `option` |
 | *whole*, *plain*, *print*, *value* | the type is known | must be a whole number type; a number type or `bool`; the same; not `void` |
 | *convert* | both types are known | both must be number types |
@@ -451,7 +452,7 @@ repeat
 ```
 
 - **HELD**: the class is linked to a parameter's type or to a `<T>`, directly or through open questions; or it stands in an open *compare* with an operand that is not settled, or in an open *call*; for recursion see above.
-- **Default**: `int` if no number in the class has a point and all are whole, else `float`. If one of the numbers does not fit, that is an error.
+- **Default**: `int` if no number in the class has a point, all are whole and no open `/` divides them, else `float`. If one of the numbers does not fit, that is an error.
 - **Equal questions** have the same kind and the same classes. A number that stands only in this question counts by its value.
 - **At the end**, assume that a use decides the parameters. A question whose operands can then be settled can be answered, and everything in it counts as decided, and so on. What is never
   decided this way is the error *nothing decides*. That includes a `<T>` of a called function.
@@ -479,17 +480,17 @@ known. The result is a tree in which each place has one real type. This tree is 
 - **A step** is one look at a question. What is kept of a solved call counts too, one step for 100 places, because the ways to them get long in deep calls and fill the memory.
 - The numbers of calls and steps are counted once for each different call. **Where a program breaks two limits, the order can still decide which of the two errors it gets.** Close to the 400,000 steps, rings can cost more or less work depending on
   where they were entered. Refusing the slowest program that is known takes 26 seconds. The largest accepted programs that were tried need about 210,000.
-- A question is looked at again only if one of its types has changed, so a function of 5,000 lines that depend on each other needs 20,000 looks [built]. A text may have 50 expressions or blocks inside each other and 1,000
-  operators in a row, because C++ compilers have such limits too.
+- A question is looked at again only if one of its types has changed, so a function of 5,000 lines that depend on each other needs 20,000 looks [built]. A text may have 50 expressions or blocks inside each other, and the tree of
+  an expression 250 levels; in `a + b + c` each operator is one level. C++ compilers have such limits too, and a page in a browser has less room for calls than Node: with 1,000 levels, the earlier limit, the checker crashed there.
 
 ### 11.5 What it computes
 
 | Operation | Result |
 |---|---|
 | whole `+ - *`, prefix `-` | wraps in the type |
-| whole `/` | towards zero; by zero stops the program; the smallest value by -1 wraps to itself |
-| whole `%` | sign of the left operand; by zero stops the program; by -1 gives 0 |
-| `f32`, `f64`: `+ - * /`, prefix `-` | IEEE 754, nearest, ties to even, each step in its own type. `%` does not exist |
+| whole `div` | towards zero; by zero stops the program; the smallest value by -1 wraps to itself |
+| whole `%` | the rest of `div`; sign of the left operand; by zero stops the program; by -1 gives 0 |
+| `f32`, `f64`: `+ - * /`, prefix `-` | IEEE 754, nearest, ties to even, each step in its own type. `/` by zero gives infinity or not-a-number. `div` and `%` do not exist |
 | `to`: whole to whole | the low bits |
 | `to`: whole to fraction, `f64` to `f32` | nearest, ties to even; too large gives infinity |
 | `to`: fraction to whole | towards zero, then the nearest end of the range; not-a-number gives 0 |
@@ -529,33 +530,59 @@ float        main_l4_c1(main_l4_t1 self, float p0)        { return atto::add(p0,
 std::int32_t main_l4_c2(main_l4_t1 self, std::int32_t p0) { return atto::add(p0, p0); }
 ```
 
-*Has an effect*: calls `print`, can stop the program (a whole division by anything but a written number that is not 0), may not end (it has a `while` or calls itself), or calls something that does. `&&`, `||` and `?:` stay, or become an `if` when an arm needs a name first.
+*Has an effect*: calls `print`, can stop the program (`div` or `%` by anything but a written number that is not 0), may not end (it has a `while` or calls itself), or calls something that does. `&&`, `||` and `?:` stay, or become an `if` when an arm needs a name first.
 A second, slower *check build* wraps every expression so that it does not compile if C++ sees another type than atto.
 
 ### 11.7 The tools and what they give
 
-`check`, `run` (interpreter), `build`, `fmt`, `show`. `check --json` gives one record per place, for the view, for agents and for editors:
+`check`, `run` (interpreter), `build`, `fmt`, `show`, `changes`. The same functions are a library, `atto2/core/src/index.ts`: `parse`, `check`, `report`, `format`, `changes`, `run`, `program`, with their types. It needs nothing of Node
+and nothing of a browser, so it runs in a page and in a worker [built, tried in Chromium].
+
+`check --json`, or `report` in the library, has all facts for the view, for agents and for editors. Shortened, with an error from another program:
 
 ```json
-{"unit": "demo", "functions": [{"name": "same", "node": "same#0", "params": [{"name": "x", "node": "same#1", "type": "T1"}], "result": "bool", "ok": true,
-   "lines": [{"node": "same#2", "line": 5, "column": 3, "kind": "return", "text": "return x == 3"}],
-   "wires": [{"from": "same#1", "to": "same#4"}],
-   "needs": [{"text": "T1 == 3", "node": "same#3", "line": 5, "column": 10, "trail": []}],
+{"version": 1, "unit": "demo", "stopped": false, "main": {"node": "main#0", "id": "i1"},
+ "functions": [{"name": "same", "node": "same#0", "line": 4, "column": 1, "ok": true, "params": [{"name": "x", "node": "same#1", "type": "T1"}], "result": "bool",
+   "open": [{"name": "T1", "fits": "number or option"}],
+   "lines": [{"node": "same#2", "line": 5, "column": 3, "kind": "return", "text": "return x == 3",
+     "values": [{"node": "same#3", "kind": "binary", "label": "==", "from": 7, "to": 13, "of": [
+       {"node": "same#4", "kind": "name", "label": "x", "from": 7, "to": 8, "of": [], "ref": "same#1"},
+       {"node": "same#5", "kind": "number", "label": "3", "from": 12, "to": 13, "of": [], "exact": "3"}]}]}],
+   "wires": [{"from": "same#1", "to": "same#4", "kind": "value"}],
+   "needs": [{"text": "T1 == 3", "node": "same#3", "line": 5, "column": 10, "trail": [], "ports": ["same#1"]}],
    "places": [{"node": "same#1", "name": "x", "type": "T1", "line": 4, "column": 9}],
-   "instances": [{"id": "i1", "args": ["int"], "result": "bool", "places": [{"node": "same#1", "name": "x", "type": "int"}], "calls": []}]}],
+   "conversions": [],
+   "instances": [{"id": "i2", "args": ["int"], "result": "bool", "places": [{"node": "same#1", "name": "x", "type": "int"}], "conversions": [],
+     "calls": [], "callers": [{"node": "main#4", "in": {"node": "main#0", "id": "i1"}}]}]}],
  "lambdas": [],
  "errors": [{"code": "no-fit", "text": "0.5 does not fit in int", "node": "tune#4", "line": 5, "column": 14,
    "trail": [{"node": "main#3", "line": 12, "column": 11}], "causes": [{"node": "main#1", "line": 11, "column": 3}]}]}
 ```
 
-`lines` is the function as a tree: a line inside an `if`, `while` or `for` names its `parent`, and for an `if` which `arm`. `wires` lead from a declaration to each reader and from an assignment to its `var`.
-`calls` of an instance lead to the function or lambda and the instance behind each call, `{"node": "main#5", "to": {"node": "same#0", "id": "i1"}}`: that is what zooming in opens. A lambda's type is `lambda main#7`,
-so two uses with two lambdas look different.
+| Field | Holds |
+|---|---|
+| `lines` | the function as a tree of statements. A line inside an `if`, `while` or `for` names its `parent`, and for an `if` which `arm`; the `else` is the last of its `arms`. A frame says what it `reads` from outside and which `var`s it `changes` |
+| `values` of a line | its expressions as trees. `from` and `to` are the place in the `text` of the line, `label` what is written there, `ref` what a name stands for, `exact` the value of plain numbers |
+| `places` | the type of each expression and name, by its node. In a function: with everything open. In an instance: the real types of this use. The trees hold no types, so one drawing serves all uses. A number that nothing has decided yet shows its value, such as `3`; `?` means not known. Where two types met by mistake it is the type that is written there, or else both, `float or int?` |
+| `wires` | from a declaration to each reader (`value`), from an assignment to its `var` (`assign`), back again if it also reads it, as `+=` does (`update`), and from a function to where it is named (`function`) |
+| `conversions` | each `to<T>` with both types, and `loses`: whether some value would change. It is left out where an open type decides that |
+| `open` | the types that are open, and in a few words what fits: *any type*, *number*, *whole number*, *fraction*, *number or option*, *function*. That is a summary and can be too wide; `needs` is exact but for the two gaps of 11.9 |
+| `needs` | what the body asks. `ports`: the parameters it speaks of, and the function itself for its result. `trail`: the way of calls to the place that asks |
+| `instances` | one for each use with other types. `calls` leads to the function or lambda and the instance behind each call: that is what zooming in opens. `callers` is the way back |
+| `lambdas` | the same as for a function, with the function it stands in and what it copies; also for a lambda that nobody calls |
+| `errors` | `trail` is the way of calls to the place; `causes` are the places that brought the types, and `meets`, if it is another place than the error's own, the line or call at which they come together. Codes: `syntax name two-types no-fit not-possible undecided no-return endless limit` |
 
-A need says what a call gives if something else speaks of it: `T1(T3) gives T4; T2(T3) gives T4`.
+- **There is a report for every text.** A line that cannot be read stays as a line of the kind `bad`, with its text, and what stands below it is read. If it declares a name, the name exists. The other lines keep their types, and the other functions
+  are not touched [built; tested with random edits, 13.2].
+- **A check can have a time limit**: `check(unit, {milliseconds: 200})`. If the time is over, `stopped` is true and the report has what was finished, with `?` for the rest. It has no error for that, and such a program cannot be run or built. This is for a view that
+  checks at each key. **Whether a program is right never depends on time:** without this limit only the counts of 11.4 end a check.
+- A need says what a call gives if something else speaks of it: `T1(T3) gives T4; T2(T3) gives T4`. A lambda's type is `lambda main#7`, so two uses with two lambdas look different.
+- **A node** is the name of its function and its number in the text of that function, so it does not depend on the order of the functions. It changes when a line is put in before it; for a name that stays, a person or
+  tool writes an `@` id.
 
-A node is the name of its function and its number in the text of that function, so it does not depend on the order of the functions. It changes when a line is put in before it; for a name that stays, a person or
-tool writes an `@` id. The `places` of a function are its types with everything open, also when it has errors. `trail` is the way of calls to the place; `causes` are the places that brought the types. Codes: `syntax name two-types no-fit not-possible undecided no-return endless limit`.
+**What an edit changed.** `changes(before, after)` compares two reports and lists each type that is another one now: at a parameter, a result, a name or a value, and the uses of a function where old types are gone and new ones came. It is
+the list that decision 2 asks for, `design.md` 12. Since nodes move, it finds the same line by its text, and an edited line by the name that it declares. Three things are no change: another number of an open type, a new use beside the old ones, and a
+type that was not known before. A number that each use decides is a change if a use gives it another type than before: `int` before, `u8` now. A function that has a `bad` line on one side is left out, so a view compares with the last text that could be read. A function with a new name counts as a new function.
 
 ### 11.8 Worked examples: these are its first tests
 
@@ -565,13 +592,14 @@ All are tests of `atto2/core` and give these results there [built].
 |---|---|
 | `same(5)`, `same(2.0)`, `same(maybe)`, `same(nothing)` with `let option<int> maybe = some(3)` and `let option<int> nothing = none` | `int`, `float` and `option<int>`; false, false, true, false |
 | `both(twice, 4, 1.25)`; `scale(3)` with `let float k = 0.5`, `let scale = ${ $0 * k }` | 8 and 2.5; 1.5 |
-| `average(10.0, count)`, `average(10, count)` with `let u64 count = 4` | 2.5 and 2 |
+| `average(10.0, count)`, `average(10, count)` with `let u64 count = 4` | 2.5 and 2.5 |
 | `total(20)`, and `total(a)` with `let u8 a = 20` | 2470; 166, because it wraps in `u8` |
 | `fact(5)`, `fact(b)` with `let u64 b = 20` | 120; 2432902008176640000 |
 | `let float a = zero()`, `let b = a + 1` | `b` is a `float` |
 | `use(same, 2.5)`, where `use(f, x)` returns `f(x)` | `bool` |
 | `let n = 5`, `do byte(n)`, `do real(n)` | accepted: `u8` and `float` |
 | `var m = 1`, `let h = m * 200`, `do byte(m)` | `m` and `h` are `u8` |
+| `7 / 2`; `bits / 2` with `let bits = 7`, with `var bits = 7`, and as `half(bits)`; `bits div 2` with a `let` | 3.5, four times; 3 |
 | `add(1)(2)`, `add(1.5)(2)` with `let add = ${ x -> ${ y -> x + y } }` | 3 and 3.5 |
 | `let g = ${ $1 <= 0 ? to<int>($2 + $2) : $0($0, $1 - 1, 300) }`, `g(g, 1, k)` with `let u8 k = 3` | 600 |
 
@@ -590,6 +618,7 @@ Each is refused with this error; the tests also check the place [built]:
 | `n * f` with an `int` and a `float`; `n + 0.5` | two types; 0.5 does not fit in `int` |
 | `if n` with an `int` | two types: `bool` and `int` |
 | `let u8 d = 300`; `let int e = 1/2`; `var f = 3000000000` | does not fit, three times |
+| `n / 2` with an `int`; `f div 2` with a `float`; `let int e = 4 / 2` | not possible, twice, each names the other sign; does not fit |
 | `var m = 5`, then `let float g = m` and `do byte(m)` | two types, both places named |
 | `for i in 0 .. f` with a `float` | not a whole number |
 | `let w = ${ $0($0) }`, `let r = w(w)` | nothing decides `r` |
@@ -629,7 +658,8 @@ interface of a foreign name, or it refuses and leaves the C++ file foreign. Coun
 | argument that the function may change | `change x` | 438 |
 | `std::move` | `take x` | 82 |
 | members reached without `this` | `.name` | 2,225 |
-| arithmetic between two constants | `to<int>(1) / 2` for C++'s `1 / 2`: the type is fixed first, so it stays 0 | not counted |
+| division that cuts off | `div` for `/` between whole numbers, also between constants: C++'s `1 / 2` is `1 div 2` | not counted |
+| other arithmetic between two constants | the type is fixed first, `to<int>(a) + b`, so it wraps as in C++ | not counted |
 | type of a constant behind `auto` | `let f64 x = 2.0` for `auto x = 2.0` | not counted |
 | bit operators; `<<` on a stream | `and or xor shl shr not`; `write(change out, x)` | not counted |
 | no first value | `var int x = unset`; reading it is an error where atto sees it | 22 |
@@ -712,6 +742,22 @@ person can join them later. How many templates that leaves generic was not count
 
 One machine, Node 22.23, Clang 23.1.8, g++ 15.2, Emscripten 7.0.5. Generators and tests are in `atto2/core/tests`; its `README.md` has the commands.
 
+**After division got two signs and the report was rewritten**, all tests ran again with new seeds. These are the runs of the core as it is now:
+
+| Test | Size | Failures |
+|---|---|--:|
+| same results in the six builds below | 3,419 accepted programs, 153,583 instances, 78,208 lines of output | 0 |
+| each of the nine protections taken out | 352 accepted programs each | each is noticed by at least one build |
+| order | 2,750 programs, 20 shuffles each | 0 |
+| needs; also that the short words in `open` never leave out a type that is accepted | 13,800 uses | 0 disagreements; 1,556 refusals that the list does not explain, the two known gaps |
+| search; damage; loosen; passes; rings | 20,000; 16,824; 6,000; 2,500; 2,000 programs | 0 |
+| **moves**: a sum with its numbers written, in a `let`, in a `var` and in a function | 20,000 sums, 143,066 results | 0; 16,934 moves are refused with an error |
+| **typing**: a random edit, 5,925 of 8,400 cannot be read. There is a report, its parts fit together, functions that have no part in it keep their types; and a note that is put in is no change | 8,400 edits, 24,691 functions beside them | 0 |
+| fractions printed and converted | 187,808 values | 0 |
+| against the core before: programs without division, same types, errors and output | 6,000 programs, 3,081 accepted | 0 in what is accepted. 33 refused ones with a sum such as `1 % 0` show less: that sum gives one error now and not two |
+
+**The core before that**, with one sign for division:
+
 | Test | Size | Failures |
 |---|---|--:|
 | **same results**: interpreter against Clang `-O0` with the check build, Clang `-O2`, Clang sanitizers, g++ `-O0` with the check build, g++ `-O2`, wasm | 11,594 accepted programs, 532,378 instances, 274,640 lines of output | 0 |
@@ -730,7 +776,7 @@ One machine, Node 22.23, Clang 23.1.8, g++ 15.2, Emscripten 7.0.5. Generators an
 | **passes**: a lambda has the same types for its caller as by itself | 25,000 programs, 5,647 accepted, 2.10 million places, and 6.46 million in called lambdas | 0; 1,610 instances were too long to read in place |
 | fractions printed and converted, interpreter against Clang and g++ | 187,808 values | 0 |
 
-- These are the runs of the final code. Earlier runs did fail, and each failure was repaired and the run repeated with new programs. So the zeros say what is left after repair, not that the rules were right at once.
+- Earlier runs did fail, and each failure was repaired and the run repeated with new programs. So the zeros say what is left after repair, not that the rules were right at once.
 - `typed` programs are correct by construction, with the types known before the checker runs. `wild` programs are written without looking at types; about 1 in 14 is accepted.
 - The search goes through all types from `u8`, `s32`, `f32` and `bool` for up to 4 names in programs without functions. The checker accepted exactly those for which some choice fits, and its choice was one of them.
 - The verifier reads finished types only and shares no rule code with the checker. The interpreter gets finished types, so it tests the generator, not the checker.
@@ -743,7 +789,8 @@ One machine, Node 22.23, Clang 23.1.8, g++ 15.2, Emscripten 7.0.5. Generators an
 - **Not shown:** that a program refused by a limit really has no end. A program can have finite types and still need more than 256 levels or 400,000 steps. The chain of 13 functions in section 5 is one.
 - **The list of needs can be long.** Checking a use grows with the number of calls. But if `f` is a parameter, each `f(..)` may give another type, and a chain of functions that each call the next one twice with `f` has a
   list that doubles at each level. That lies in the rule "any type that fits"; `show` cuts the list at 12.
-- A made-up program of 1,000 functions with 2,001 uses is checked in 0.4 seconds, from nothing, on one machine. One of 5,000 functions takes 2.1 seconds and is then refused, because it has more than 10,000 instances. The third repairs did not change these times. Checking again only what an edit touches is not built.
+- A made-up program of 1,000 functions with 2,001 uses is checked in 0.4 seconds, from nothing, on one machine. One of 5,000 functions takes 2.1 seconds and is then refused, because it has more than 10,000 instances. The third repairs did not change these times. Two signs for division did not change the time either. In another made-up program of 1,000 functions with 2,001 uses, where each function calls the next, a check takes 2.9 seconds, as before; its report takes 0.13 seconds and is 37 MB as JSON, because it has every type of every use.
+- **The time limit** of 11.7 was tried with 20 ms on 12,000 random programs: 689 were stopped, the slowest after 33 ms. Checking again only what an edit touches is not built.
 
 ### 13.3 Older prototypes
 
@@ -776,7 +823,7 @@ program is open. Third, a wrong use could give a second error at another line. A
 templates are imported as one function per use unless all uses convert alike (section 12). Written down for the first time: sections 8.1 to 8.3, the honest table of section 16, and what still differs between targets
 (section 7).
 
-**Not a fault:** a later line decides the type of an earlier number. The core does what section 6 says; whether that is wanted is question 2 for the owner. **Repaired only in part:** the doubling list of needs above.
+**Not a fault:** a later line decides the type of an earlier number. The core does what section 6 says; it was a question for the owner, who wants it. **Repaired only in part:** the doubling list of needs above.
 **Refused on purpose:** `f(f, n - 1)`, section 5. The first rule for lambdas also had a price: about 1 in 6 random programs of that kind that were accepted before were refused then and ask for a conversion.
 
 **A second check attacked the repairs**, again with its own generator. It found nine faults:
@@ -853,7 +900,7 @@ list.atto      foreign type list<T>
 
 ## 15. In the graph
 
-The file and the graph are one thing: a line is a node, a name used in a line is a wire, the order of lines is the bang line. The view gets its lines, wires, types, and the instance behind each call from `check --json` (11.7) [built] and computes none. Nothing of the view is built.
+The file and the graph are one thing: a line is a node, a name used in a line is a wire, the order of lines is the bang line. The view gets its lines, expressions, wires, types, conversions and the instance behind each call from the report of 11.7 [built] and computes none. The list of changed types is built too. Nothing of the view is built here.
 
 **A generic function, open.** What is needed stands at the port. Choosing `int` at the top shows the same drawing with real types; the file does not change.
 
@@ -891,7 +938,7 @@ at the top keeps the use: `main > average (float, u64)`.
   hands to the next.
 - **An error** is red at the port and at the node that asks, with one dashed line between them.
 - **A foreign function** has a double border and no inside.
-- **A type that an edit changed** is marked until the person has seen it.
+- **A type that an edit changed** is marked until the person has seen it, 11.7.
 
 A later example, with data and a grab. Not built, and not part of the core:
 

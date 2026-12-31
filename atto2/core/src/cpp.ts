@@ -29,20 +29,20 @@
  * `Forms` holds the forms that protect against C++. The tests replace one at a time and expect
  * to notice.
  */
-import { bits, isFraction, isWhole, range, showFraction, toFraction, type Exact } from './number.ts';
+import { ARITH, bits, isFraction, isWhole, range, showFraction, toFraction, type Exact } from './number.ts';
 import type { Checked, Instance, Target } from './check.ts';
 import { makeType, type Type } from './solve.ts';
-import type { Expr, Lambda, Local, Stmt } from './syntax.ts';
+import { parts, type Expr, type Lambda, type Local, type Stmt } from './syntax.ts';
 
 const SCALAR: Record<string, string> = { f32: 'float', f64: 'double', bool: 'bool', void: 'void' };
-const NAMED: Record<string, string> = { '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', '%': 'rem' };
+const NAMED: Record<string, string> = { '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', div: 'div', '%': 'rem' };
 
 const space = (unit: string): string => unit.split('/').map(p => 'atto_unit_' + p).join('::');
 export const scalar = (t: string): string => SCALAR[t] ?? `std::${t[0] === 'u' ? 'u' : ''}int${bits(t)}_t`;
 
 export class Forms {
   whole(op: string, a: string, b: string, place: string, _t: string): string {
-    return `atto::${NAMED[op]}(${a}, ${b}${op === '/' || op === '%' ? `, "${place}"` : ''})`;
+    return `atto::${NAMED[op]}(${a}, ${b}${op === 'div' || op === '%' ? `, "${place}"` : ''})`;
   }
   fraction(op: string, a: string, b: string): string { return `atto::${NAMED[op]}(${a}, ${b})`; }
   negate(a: string, _t: string): string { return `atto::neg(${a})`; }
@@ -95,14 +95,14 @@ class Effects {
     }
   }
   /** Whether the step can stop the program: a whole number divided by anything but a written number that is not 0. */
-  divides(op: string, b: Expr, i: Instance): boolean {
-    return (op[0] === '/' || op[0] === '%') && isWhole(i.types.get(b.id)!.head) && !b.exact?.n;
+  divides(op: string, b: Expr): boolean {
+    return (op === 'div' || op === '%') && !b.exact?.n;
   }
   of(e: Expr, i: Instance): boolean {
     if (e.exact) return false;
     switch (e.k) {
       case 'paren': case 'neg': case 'not': case 'some': case 'to': return this.of(e.a, i);
-      case 'binary': return this.divides(e.op, e.b, i) || this.of(e.a, i) || this.of(e.b, i);
+      case 'binary': return this.divides(e.op, e.b) || this.of(e.a, i) || this.of(e.b, i);
       case 'choice': return this.of(e.c, i) || this.of(e.a, i) || this.of(e.b, i);
       case 'call': {
         const t = i.calls.get(e.id)!;
@@ -115,7 +115,7 @@ class Effects {
   stmt(s: Stmt, i: Instance): boolean {
     switch (s.k) {
       case 'let': case 'var': return s.local!.kind !== 'number' && this.of(s.e, i);
-      case 'set': return this.of(s.e, i) || this.divides(s.op, s.e, i);
+      case 'set': return this.of(s.e, i) || this.divides(s.op.slice(0, -1), s.e);
       case 'do': return this.of(s.e, i);
       case 'return': return !!s.e && this.of(s.e, i);
       case 'while': return true;
@@ -123,16 +123,6 @@ class Effects {
       case 'if': return s.arms.some(a => this.of(a.e, i) || this.block(a.body, i)) || !!s.other && this.block(s.other.body, i);
       default: return false;
     }
-  }
-}
-
-function parts(e: Expr): Expr[] {
-  switch (e.k) {
-    case 'paren': case 'neg': case 'not': case 'some': case 'to': return [e.a];
-    case 'binary': return [e.a, e.b];
-    case 'choice': return [e.c, e.a, e.b];
-    case 'call': return [e.f, ...e.args];
-    default: return [];
   }
 }
 
@@ -173,7 +163,7 @@ class Generator {
   }
   expr(e: Expr, out: string[]): string {
     let s = this.raw(e, out);
-    const t = this.of(e), below = e.exact ? [] : parts(e).map(x => this.levels.get(x.id) ?? 0), level = 1 + Math.max(0, ...below);
+    const t = this.of(e), below = e.exact || e.k === 'lambda' ? [] : parts(e).map(x => this.levels.get(x.id) ?? 0), level = 1 + Math.max(0, ...below);
     if (this.checked && t.head !== 'void') s = `atto::is<${this.type(t)}>(${s})`;
     this.levels.set(e.id, level < LEVELS || t.head === 'void' ? level : 0);
     return level < LEVELS || t.head === 'void' ? s : this.temp(this.type(t), s, out);
@@ -212,7 +202,7 @@ class Generator {
           return e.op === '&&' ? this.either('bool', a, x, b, [], 'false', out) : this.either('bool', a, [], 'true', x, b, out);
         }
         const [a, b] = this.operands([e.a, e.b], out), s = this.of(e.a);
-        if ('+-*/%'.includes(e.op)) return isWhole(t.head) ? this.forms.whole(e.op, a, b, `${this.c.unit.name}:${e.line}`, t.head) : this.forms.fraction(e.op, a, b);
+        if (ARITH.includes(e.op)) return isWhole(t.head) ? this.forms.whole(e.op, a, b, `${this.c.unit.name}:${e.line}`, t.head) : this.forms.fraction(e.op, a, b);
         if (s.head === 'option' || this.of(e.b).head === 'option') return `${e.op === '!=' ? '!' : ''}atto::equal(${a}, ${b})`;
         return `(${a} ${e.op} ${b})`;
       }
@@ -249,7 +239,7 @@ class Generator {
       case 'set': {
         const v = this.expr(s.e, out), n = `${s.name}_v`, t = this.i.types.get(s.local!.key)!.head;
         if (s.op === '=') out.push(`${n} = ${v};`);
-        else out.push(`${n} = ${isWhole(t) ? this.forms.whole(s.op[0], n, v, `${this.c.unit.name}:${s.line}`, t) : this.forms.fraction(s.op[0], n, v)};`);
+        else out.push(`${n} = ${isWhole(t) ? this.forms.whole(s.op.slice(0, -1), n, v, `${this.c.unit.name}:${s.line}`, t) : this.forms.fraction(s.op.slice(0, -1), n, v)};`);
         return;
       }
       case 'do': {
@@ -320,7 +310,7 @@ export interface Options { forms?: Forms; checked?: boolean }
 
 /** The functions of a program, without `#include` and without `main`. */
 export function functions(c: Checked, o: Options = {}): string {
-  if (c.errors.length) throw new Error('only a program without errors becomes C++');
+  if (c.errors.length || c.stopped) throw new Error('only a program without errors becomes C++');
   return new Generator(c, o.forms ?? new Forms(), !!o.checked).run();
 }
 

@@ -25,7 +25,7 @@ test('a function given a lambda in which it is called again is nesting and no re
 });
 
 test('a number beside a call that waits takes the type which that call gives', () => {
-  const g = APPLY + 'fn g(f)\n  return apply(${ x -> apply(${ y -> x }, true) / 3 }, f(true))\n\nfn main()\n  let s16 k = 100\n';
+  const g = APPLY + 'fn g(f)\n  return apply(${ x -> apply(${ y -> x }, true) div 3 }, f(true))\n\nfn main()\n  let s16 k = 100\n';
   assert.deepEqual(output(g + '  do print(g(${ z -> k }))\n'), ['33']);
   assert.deepEqual(output(g + '  do print(apply(${ w -> g(${ z -> k }) }, true))\n'), ['33']);
 });
@@ -94,7 +94,7 @@ test('recursion of a lambda: the body it stands in, or what it gives by itself',
 
 test('one mistake inside recursion gives one error', () => {
   const r = look('fn main()\n  let w = ${ $1 <= 0 ? 1 : $0($0, $1 - 1, $0($0, $1 - 1, $3, $3) % 2, 2) }\n  let int n = 1\n  let float k = 2.5\n  let float a = w(w, n, k, k)\n  do print(a)\n');
-  assert.deepEqual(r.errors.map(e => [e.code, e.text]), [['not-possible', 'float has no %']]);
+  assert.deepEqual(r.errors.map(e => [e.code, e.text]), [['not-possible', 'float has no %, that is the rest of div and for whole numbers']]);
 });
 
 test('a type name stays any type in comparisons, and in a lambda that nobody calls', () => {

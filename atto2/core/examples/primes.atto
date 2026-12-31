@@ -1,0 +1,31 @@
+atto core 1
+unit examples/primes
+
+fn prime(n)
+  if n < 2
+    return false
+  var d = 2
+  while d * d <= n
+    if n % d == 0
+      return false
+    d += 1
+  return true
+
+fn gcd(a, b)
+  return b == 0 ? a : gcd(b, a % b)
+
+fn count(limit, test)
+  var found = 0
+  for n in 0 .. limit
+    if test(n)
+      found += 1
+  return found
+
+fn main()
+  for n in 0 .. 20
+    if prime(n)
+      do print(n)
+  do print(count(1000, prime))
+  let u64 big = 600851475143
+  do print(gcd(big, 6857))
+  do print(gcd(84, 36))

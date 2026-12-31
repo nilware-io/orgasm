@@ -26,10 +26,11 @@ right.
 | 1:1 mapping back to C++ | **dropped as a property of atto.** `mapper/` stays as the front half of the importer and as its test tool | the central law |
 | The solver, `resolve/` | **retired.** Nothing of it goes into the product. One part moves on: the code that finds each silent conversion of C++ | offers in hand-drawn graphs |
 | Generated C++ | made from finished types, one function per use with other types. Never tracked in git, never edited | the same tokens as the atto |
-| Libraries | foreign, with an interface in atto's words | ordinary C++ text |
+| Division | **two signs**: `/` for fractions, `div` for whole numbers | one sign, as in C++ |
+| Libraries | foreign for good, with an interface in atto's words | ordinary C++ text |
 | Growth | a small core first, then one feature at a time towards C++20 | all of C++20 at once, as text |
 | Graph and text | both, always the same thing. A function expands in place, or opens as a subgraph | the same |
-| Order of work | the language core before the graph view | the view first |
+| Order of work | the language core before the graph view; programs for new work before the import of C++ | the view first |
 
 ## 2. What was measured, and what it means now
 
@@ -40,7 +41,7 @@ read real C++, including comments and macros. It says nothing about understandin
 conversion marked it was safe but filled no more, and one forgotten marker beside an open type could change the program unseen. **The reason was C++**: it converts at almost every use, so a use shows what a type can become and not what it is.
 In atto nothing converts silently, so that reason is gone. This is why the own checker may do what the solver could not.
 
-**The first core** [built]. 11,594 random programs gave the same results in the interpreter and in six C++ builds, wasm included. 132,000 shuffles of the order found no difference; that is a test and no proof. What a function is said to need agreed with the real
+**The first core** [built]. 11,594 random programs gave the same results in the interpreter and in six C++ builds, wasm included, and 3,419 new ones after division got two signs. 132,000 shuffles of the order found no difference; that is a test and no proof. What a function is said to need agreed with the real
 check in 39,882 comparisons, also for functions that call themselves; in 4,437 of them the use was rightly refused, but the list did not say why. Building it corrected nine points of the rules, `language.md` 13.1. The core has only numbers,
 `bool`, small options and functions.
 
@@ -161,7 +162,7 @@ solver in `resolve/`, 5,032 lines, are the comparison for L.
 |---|---|:-:|---|---|
 | 0 | mapper, resolve, two prototypes of the new rules | | told us what to drop | **done** |
 | 1 | **the first core**: parser, checker, interpreter, C++ generator, `check run build fmt show`, random programs | M | a small language that runs on desktop and web | the six gates of `language.md` 11.9. **Built. Attacked three times from outside and repaired three times; a look at the third repairs is open, and with it gate 6** |
-| 2 | **read-only view of the core** in halugraph: expand in place, subgraph, needs at the port, choice of a use, conversion beads, errors on wires | M | generic functions can be seen and understood | the worked examples are drawn right; a person who did not write them can say what `x` needs |
+| 2 | **read-only view of the core** in halugraph: expand in place, subgraph, needs at the port, choice of a use, conversion beads, errors on wires, marks on types that an edit changed. The core is ready for it: a library for the browser, and a report with all it draws | M | generic functions can be seen and understood | the worked examples are drawn right; a person who did not write them can say what `x` needs |
 | 3 | **data**: strings, characters, records, enums and `match`, lists, options, bits, globals, loops, `change take copy` | L + M | real programs without libraries | random programs for each; the 25 functions of the outside check again, this time run |
 | 4 | **libraries**: interfaces and bindings, `grab`, shared ownership, cases, open operators, written `needs` with two types, `part` | L | the audio example on desktop and web | the example runs on both |
 | 5 | **editing in the graph**: gestures, undo, ids, layout, open pins; programs of several units | M + S | people build in it | the test with the owner, section 5. **The plan can stop here** |
@@ -195,7 +196,8 @@ tests, so tests add roughly half again. These are estimates added up; the real n
 |---|---|
 | two-way types | kept: exact inside a function; callers never change a function |
 | literals with an open type | kept, as plain `5`; no `$(5)` |
-| **silent widening inside one family** (`u8` to `u32`), and iterator to what it points at | **taken away.** They have to be written; the editor can write them. Question 3 |
+| `/` for all numbers | for fractions only; `div` for whole numbers |
+| **silent widening inside one family** (`u8` to `u32`), and iterator to what it points at | **taken away.** They are written; the editor will add them, decision 3 in section 12 |
 | generic nodes | kept; what is needed is visible at the port |
 | bangs beside data, side bang | kept; order is the order of lines |
 | grab any node | kept, step 3 and 4; what it uses from outside is written |
@@ -216,7 +218,7 @@ tests, so tests add roughly half again. These are estimates added up; the real n
 3. **Rule and test come from the same head.** Core, rules and random programs were written together, and their own tests showed no fault. The first attack from outside then found seven in a short time, the second found nine in the repairs, and the third found faults in those repairs again. So every later step needs one too,
    before anything is built on it, and repairs need one as much as new code.
 4. **What a function needs can become unreadable.** In 2,000 random core programs 90% of the 5,095 generic functions need at most three things, and the longest list has 9 [built]. Real ones were not measured. With choice by type the list gets conditions.
-5. **A far use changes a type**, and with it where a number overflows. The view shows it; it does not prevent it.
+5. **A far use changes a type**, and with it where a number overflows. That was decided, section 12. The view will show it; it does not prevent it. It cannot turn one division into the other.
 6. **Interfaces are promises written by people.** Too loose, and the error appears in generated C++; too strict, and good programs are refused. They age with the library. Every entry needs a test that compiles it.
 7. **Imported code gets noisy.** 11 marks for 1,000 tokens in `src` is an estimate; dense small functions grew from 382 to 674 tokens [ran]. Code that works on bytes will be hard to read.
 8. **Import can change behaviour** where C++ leaves the order open or the result undefined. The first is listed. The second is found only by the project's own tests.
@@ -238,14 +240,16 @@ The older versions are in the git history. So that nobody follows an old rule:
 | types and errors from Clang | the own checker |
 | the implementation in C++20, as one library | the checker in TypeScript; the importer stays C++ |
 
-## 12. For the owner to decide
+## 12. Decided by the owner
 
-| # | Question | Recommendation |
+Five questions stood here. All five were answered with yes to the recommendation.
+
+| # | Decision | What follows |
 |---|---|---|
-| 1 | **One sign for division, or two?** Today `/` divides fractions and cuts off whole numbers. `1/2` is one half, because two written numbers are exact. But `let bits = 7`, `bits / 2` is 3.5, and the same line gives 3 if `bits` is a `var` or if the 2 stands in a function that gets `bits`. Nothing reports it. You had once decided that `1/2` is 0; that was to match C++ line by line, and that reason is gone | **Two.** `/` always divides and needs fractions; `div` cuts off and needs whole numbers. Then moving a number never changes a result. The price: `average(10, count)` with whole numbers has to say which one it means. The importer writes `div` where C++ cuts off. The core has one sign now; the change is small |
-| 2 | **May a later line decide the type of a number?** `var sum = 0` becomes a `float` because of `sum = sum + level`, as today. It can also change results far away: after `var a = 200`, `a + a` is 400, and 144 as soon as some later line puts `a` into a `u8` | **Yes**, with every type that an edit changes shown in the view. The alternative: the first line decides, and more types have to be written. A `let` of plain numbers is not affected |
-| 3 | **Must `u8` to `u32` be written?** Today atto widens inside one family silently, and you asked whether existing behaviour can be kept. With it, a wire means "this type or a smaller one", and types cannot travel backwards, which question 2 needs. In imported code it is rare: 10 of 1,187 conversions in `src` | **Yes, written**, but by the editor: it puts `to<u32>( )` into the file when such a wire is dropped. If you want to keep silent widening, question 2 has to be answered with no |
-| 4 | **Do libraries stay foreign for good?** "Complete" then means the C++ that people write themselves. The standard library and libraries like it are used through interfaces written by hand or by an agent; about 100 names cover 92% of the calls that were counted | **Yes.** Translating them would be a larger project than the language |
-| 5 | **Is a program for new work enough at first?** After step 7 one can draw, build and run new programs on desktop and web with shaders. Importing C++ and the rest of C++20 come after that and are more than half of the whole cost | **Yes.** Decide about steps 8 and 9 when steps 2 to 5 have been used |
+| 1 | **Division has two signs.** `/` divides and needs fractions. `div` cuts off and needs whole numbers; `%` is its rest | built, `language.md` 3 and 4. A number that is moved into a `let`, a `var` or a function keeps its division, or there is an error that names the other sign. `average(10, count)` gives 2.5. The importer writes `div` where C++ cuts off |
+| 2 | **A later line may decide the type of a number**, and the view shows every type that changes | the core has the first half and the list of changed types, `changes`, `language.md` 11.7 [built]. The marks in the view belong to step 2 |
+| 3 | **A step from a smaller to a larger whole number is written**, and the editor adds it | the core refuses it without `to<u32>( )` [built]. The editor writes it when such a wire is dropped: step 5. Until then a person writes it |
+| 4 | **Outside libraries stay outside.** They are used through interfaces and are not translated. "Complete" means the C++ that people write themselves | `language.md` 14, step 4. About 100 names cover 92% of the calls that were counted |
+| 5 | **Programs for new work come first**, the import of C++ later | the order of section 7. Steps 8 and 9 are looked at again when steps 2 to 5 are in use |
 
-The first core was built with the answers "one sign", "yes", "yes". 1 to 3 are each a small change in the checker now, and changing them later changes programs that were already written. 4 matters from step 4 on.
+1 to 3 changed programs or how they are read, so they had to be settled before anybody writes much atto.

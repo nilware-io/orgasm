@@ -1,0 +1,20 @@
+atto core 1
+unit examples/root
+
+fn root(x)
+  note Newton: half of guess and x / guess together, as long as that gets smaller
+  var guess = x + 1
+  var next = (guess + x / guess) / 2
+  while next < guess
+    guess = next
+    next = (guess + x / guess) / 2
+  return guess
+
+fn distance(x, y)
+  return root(x * x + y * y)
+
+fn main()
+  let f64 two = 2
+  do print(root(2))
+  do print(root(two))
+  do print(distance(3, 4))

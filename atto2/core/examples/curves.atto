@@ -1,0 +1,20 @@
+atto core 1
+unit examples/curves
+
+fn after(f, g)
+  return ${ x -> g(f(x)) }
+
+fn repeat(f, int times, x)
+  var y = x
+  for _i in 0 .. times
+    y = f(y)
+  return y
+
+fn main()
+  let smooth = ${ t -> t * t * (3 - 2 * t) }
+  let flip = ${ t -> 1 - t }
+  let fall = after(smooth, flip)
+  for i in 0 .. 5
+    do print(fall(to<float>(i) / 4))
+  do print(repeat(${ $0 * 2 }, 10, 1))
+  do print(repeat(${ $0 / 2 }, 3, 1))

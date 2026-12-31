@@ -82,7 +82,7 @@ class Passer {
     if (t.startsWith('option')) return `some(${sub(t.slice(7, -1))})`;
     if (this.chance(0.2)) return `to<${t}>(${sub(this.pick(NUMBERS))})`;
     if (this.chance(0.12)) return `-(${sub(t)})`;
-    return this.binary(this.pick(t[0] === 'f' ? ['+', '-', '*', '/'] : ['+', '-', '*', '/', '%']), t, sub);
+    return this.binary(this.pick(t[0] === 'f' ? ['+', '-', '*', '/'] : ['+', '-', '*', 'div', '%']), t, sub);
   }
   binary(op: string, t: string, sub: (t: Ty) => string): string {
     const a = sub(t);
@@ -119,7 +119,7 @@ class Passer {
         if (!isFn(type)) this.types.set(name, type);
       } else if (o < 65 && vars.length) {
         const v = this.pick(vars), t = v.type as string;
-        const op = NUMBERS.includes(t) && this.chance(0.6) ? this.pick(t[0] === 'f' ? ['+=', '-=', '*=', '/='] : ['+=', '-=', '*=', '/=', '%=']) : '=';
+        const op = NUMBERS.includes(t) && this.chance(0.6) ? this.pick(t[0] === 'f' ? ['+=', '-=', '*=', '/='] : ['+=', '-=', '*=', 'div=', '%=']) : '=';
         out.push(`${indent}${v.name} ${op} ${this.expr(t, names, 3)}`);
       } else if (o < 90 && d > 0) {
         out.push(`${indent}if ${this.expr('bool', names, 3)}`, `${indent}  do print(1)`, ...this.lines([...names], d - 1, indent + '  ', 1 + this.r.int(2)));
@@ -157,7 +157,7 @@ export function nested(seed: number): string {
   const shape = r.int(4), print = (call: string) => out.push(pick([`  do print(${call})`, `  let ${pick(['float', 'int', 'u8'])} z${out.length} = ${call}`]));
   if (shape === 0) {
     const n = 3 + r.int(50), t = type(), before = (i: number) => `a${Math.max(0, i - 1 - r.int(3))}`;
-    out.push(`  let a0 = \${ ${t}x -> ${pick(['x', '1', 'x + 1', 'x / 2', '2.5'])} }`);
+    out.push(`  let a0 = \${ ${t}x -> ${pick(['x', '1', 'x + 1', 'x / 2', 'x div 2', '2.5'])} }`);
     for (let i = 1; i < n; i++) out.push(`  let a${i} = \${ ${pick([t, ''])}x -> ${pick([`x > 0 ? ${before(i)}(x) : ${before(i)}(x)`, `${before(i)}(x) + ${before(i)}(x)`, `${before(i)}(x)`, `${before(i)}(${before(i)}(x))`])} }`);
     for (let i = 1 + r.int(3); i > 0; i--) print(`a${pick([n - 1, r.int(n)])}(${use()})`);
   } else if (shape === 1) {
@@ -199,7 +199,7 @@ export function ring(seed: number): Ring {
   const expr = (d: number): string => {
     const o = r.int(12), sub = () => expr(d - 1);
     if (d <= 0 || o < 4) return r.int(5) < 3 ? pick(values) : number();
-    if (o < 7) return `(${sub()} ${pick(['+', '*', '-', '/'])} ${sub()})`;
+    if (o < 7) return `(${sub()} ${pick(['+', '*', '-', pick(['/', 'div'])])} ${sub()})`;
     if (o < 8) return `(${sub()} < ${sub()} ? ${sub()} : ${sub()})`;
     if (o < 9) return `to<${type()}>(${sub()})`;
     if (o > 9) return call(sub);
@@ -208,7 +208,7 @@ export function ring(seed: number): Ring {
   };
   const next = () => call(() => r.int(2) ? pick(values) : expr(1));
   const things = names.map(() => `${given.join(', ')}, ${r.int(3) ? 'int ' : ''}n, ${values.join(', ')} -> n <= 0 ? ${expr(1)} : ${pick([next, () => `${next()} + ${expr(1)}`, () => `(${expr(1)} < ${expr(1)} ? ${next()} : ${next()})`,
-    () => `(${next()} < ${expr(1)} ? ${next()} : ${expr(1)})`, () => `${next()} * ${next()}`, () => `to<${type()}>(${next()} / 2) + x`, () => `(${next()} / 2 == 0 ? x : x + x)`])()}`);
+    () => `(${next()} < ${expr(1)} ? ${next()} : ${expr(1)})`, () => `${next()} * ${next()}`, () => `to<${type()}>(${next()} ${pick(['/', 'div'])} 2) + x`, () => `(${next()} ${pick(['/', 'div'])} 2 == 0 ? x : x + x)`])()}`);
   const uses = Array.from({ length: 1 + r.int(3) }, (_, i) => `  let ${r.int(5) < 2 ? type() + ' ' : ''}r${i} = ${pick(names)}(${names.join(', ')}, ${r.int(4)}, ${values.map(() => r.int(4) ? pick(['ki', 'kf', 'ku', 'ks', 'kd']) : number()).join(', ')})\n  do print(r${i})\n`);
   return { names, things, uses };
 }

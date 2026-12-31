@@ -1,6 +1,6 @@
 /**
  * The generated C++: its text for the forms that protect against C++, and the programs of
- * tests/programs, which try to break them, in the interpreter and with every compiler found.
+ * tests/programs, which try to break them, and of examples/ in the interpreter and with every compiler found.
  * CLANG and GXX name the compilers, else clang++ and g++. Without a compiler that part is skipped.
  */
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ import { program } from '../src/cpp.ts';
 import { run } from '../src/run.ts';
 import { checked, look, output } from './helpers.ts';
 
-const PROGRAMS = fileURLToPath(new URL('./programs/', import.meta.url)), RT = fileURLToPath(new URL('../rt', import.meta.url));
+const CORE = fileURLToPath(new URL('..', import.meta.url)), RT = fileURLToPath(new URL('../rt', import.meta.url));
 const body = (text: string) => program(checked(text));
 
 test('operands with effects get a name first, left to right', () => {
@@ -42,14 +42,15 @@ test('needs do not double with each level of calls', () => {
 });
 
 test('a step that can stop the program is an effect; one that cannot is none', () => {
-  const zero = body('fn say()\n  do print(1)\n  return 2\n\nfn main()\n  let int x = 4\n  do print(x / 0 + say())\n  do print(x / 2 + say())\n');
+  const zero = body('fn say()\n  do print(1)\n  return 2\n\nfn main()\n  let int x = 4\n  do print(x div 0 + say())\n  do print(x div 2 + say())\n');
   assert.match(zero, /const std::int32_t t1 = atto::div\(x_v, 0, /);
   assert.match(zero, /atto::add\(atto::div\(x_v, 2, /);
 });
 
 const tools = [process.env.CLANG ?? 'clang++', process.env.GXX ?? 'g++'].filter(t => spawnSync(t, ['--version']).status === 0);
-for (const file of readdirSync(PROGRAMS).sort()) test(`programs/${file}`, { skip: !tools.length && 'no C++ compiler' }, () => {
-  const c = check(parse(readFileSync(PROGRAMS + file, 'utf8')));
+const PROGRAMS = ['tests/programs', 'examples'].flatMap(d => readdirSync(join(CORE, d)).sort().map(f => `${d}/${f}`)).filter(f => f !== 'examples/errors.atto');
+for (const file of PROGRAMS) test(file, { skip: !tools.length && 'no C++ compiler' }, () => {
+  const c = check(parse(readFileSync(join(CORE, file), 'utf8')));
   assert.deepEqual(c.errors, []);
   const r = run(c), dir = mkdtempSync(join(tmpdir(), 'atto-core-'));
   try {

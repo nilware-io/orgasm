@@ -8,6 +8,11 @@ fn both(f, x, y)
 fn average<T>(T sum, n)
   return sum / to<T>(n)
 
+fn halves(x, n)
+  note / is for fractions, div cuts whole numbers off
+  do print(x / 2)
+  return n div 2
+
 fn total(n)
   var sum = 0
   for i in 0 .. n
@@ -28,6 +33,7 @@ fn main()
   let u64 count = 4
   do print(average(10.0, count))
   do print(average(10, count))
+  do print(halves(7, 7))
   let u8 a = 20
   do print(total(20))
   do print(total(a))

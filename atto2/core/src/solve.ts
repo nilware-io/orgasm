@@ -28,7 +28,7 @@
  *   3. operators whose operands are still open make one class of them, because `+ - * / %` take and
  *      give one type, and `< <= > >=` take one
  *   4. equal questions are merged. Without 3 and 4 the needs of a function would double with each level of calls
- *   5. numbers that nothing else can decide get `int` or `float`, all together. Numbers that wait for
+ *   5. numbers that nothing else can decide get `int`, or `float` if one has a point or `/` divides them, all together. Numbers that wait for
  *      something are left out, but if nothing can come from outside, they get theirs too
  *
  * So no order of lines, joins or functions can change the outcome. A seed shuffles every internal
@@ -50,14 +50,14 @@
  *
  * language.md 11.4.
  */
-import { fits, isFraction, isNumber, isWhole, showExact, type Exact } from './number.ts';
+import { ARITH, fits, isFraction, isNumber, isWhole, showExact, type Exact } from './number.ts';
 import { ALIAS, type Expr, type Lambda, type Local, type Stmt, type TypeText } from './syntax.ts';
 import { exprText } from './print.ts';
 
 export interface At { node: string; trail: string[] }
 export interface Number_ { value: Exact; at: At }
-/** `about`: the classes it speaks of. If one of them turns out broken, only that is reported. */
-export interface Problem { code: string; text: string; at: At; causes: At[]; about?: number[] }
+/** `meets`: where two types come together, if the place is another one. `about`: the classes it speaks of. If one of them turns out broken, only that is reported. */
+export interface Problem { code: string; text: string; at: At; causes: At[]; about?: number[]; meets?: At }
 
 /** `height`: how many types stand inside each other. `shape`: which functions stand in it; what is no function is a dot. */
 export interface Type { head: string; of: Type[]; key: string; height: number; shape: string }
@@ -105,7 +105,11 @@ export interface Group { names: string[]; slots: Slot[] }
 
 /** What the solver has to know about the rest of the program. */
 export interface World {
+  /** Called at every step. It throws when the time for the check is over. */
+  tick(): void;
   summary(fn: string): Summary;
+  /** The type that a person wrote at a parameter, a declaration or a function, for its result. */
+  typed(node: string): TypeText | undefined;
   lambda(id: string): Lambda;
   group(fn: string): Group;
   /** What a call gives by itself. */
@@ -139,6 +143,13 @@ export interface Env {
 }
 
 export interface CallFact { head: string; c: number[]; result: number; args: number[] }
+
+/** Whether a number type has this operator, and what an error says about the other one. */
+const takes = (op: string, t: string): boolean => op === '/' ? isFraction(t) : op === 'div' || op === '%' ? isWhole(t) : isNumber(t);
+const OTHER: Record<string, string> = {
+  '/': ', that is for fractions; div cuts off, or convert to a fraction first', div: ', that is for whole numbers; / divides fractions',
+  '%': ', that is the rest of div and for whole numbers',
+};
 
 /** How the two texts for `endless` begin. */
 const CIRCLE = 'a type would contain itself', DEEP = 'the types of these calls do not end';
@@ -246,7 +257,11 @@ export class Random {
 export class Solver {
   world: World; random?: Random;
   parent: number[] = []; heads: Map<string, Head>[] = []; numbers: Numbers[] = []; dead: boolean[] = []; told: boolean[] = [];
-  joins: [number, number][] = []; open = new Set<Question>(); problems: Problem[] = [];
+  joins: [number, number][] = [];
+  /** Every join that was asked for, with the place that asked. `meeting` finds the line at which two types came together. */
+  asked: { a: number; b: number; at: At }[] = []; why: At = { node: '', trail: [] };
+  /** The type that a class had when it was made. */
+  made: ([string, Head] | undefined)[] = []; met: ((c: number) => At | null) | null = null; open = new Set<Question>(); problems: Problem[] = [];
   due: Question[] = []; watch = new Map<number, Set<Question>>(); refused = new Set<Question>(); later = new Set<Question>();
   places: { id: string; c: number; name?: string }[] = []; calls = new Map<string, CallFact>(); looks = 0; over = false;
   /** Set in a solver that only looks for an `Outcome`: it gives up at the first error. */
@@ -290,8 +305,12 @@ export class Solver {
   }
   known(head: string, of: number[] = [], at?: At): number {
     const c = this.fresh();
-    this.heads[c].set(head, { of, from: new Map(at ? [[atKey(at), at]] : []), alone: false });
+    this.begins(c, head, { of, from: new Map(at ? [[atKey(at), at]] : []), alone: false });
     return c;
+  }
+  begins(c: number, head: string, h: Head): void {
+    this.heads[c].set(head, h);
+    this.made[c] = [head, h];
   }
   exact(value: Exact, at: At): number {
     const c = this.fresh();
@@ -303,7 +322,10 @@ export class Solver {
     this.numbers[c].set(v, fewest(old.set(atKey(n.at), n)));
   }
   exacts(r: number): Number_[] { return [...this.numbers[r].values()].flatMap(m => [...m.values()]); }
-  join(a: number, b: number): void { this.joins.push([a, b]); }
+  join(a: number, b: number, at = this.why): void {
+    this.joins.push([a, b]);
+    this.asked.push({ a, b, at });
+  }
   poison(c: number): void {
     this.dead[this.root(c)] = true;
     this.touch(this.root(c));
@@ -342,6 +364,7 @@ export class Solver {
   }
   apply(): void {
     while (this.joins.length) {
+      this.world.tick();
       if (this.random) this.random.shuffle(this.joins);
       const pair = this.joins.pop()!;
       let [a, b] = [this.root(pair[0]), this.root(pair[1])];
@@ -358,7 +381,7 @@ export class Solver {
         else {
           y.from = together(x.from, y.from, at => at);
           y.alone &&= x.alone;
-          x.of.forEach((c, i) => this.join(c, y.of[i]));
+          x.of.forEach((c, i) => this.joins.push([c, y.of[i]]));
         }
       }
       const now = this.state(a);
@@ -481,6 +504,10 @@ export class Solver {
   from(c: number): At[] {
     return [...this.heads[this.root(c)].values()].flatMap(h => [...h.from.values()]).sort(compareAt);
   }
+  /** The names of all types of a class: more than one is an error. */
+  types(c: number): string[] {
+    return [...new Set([...this.heads[this.root(c)]].map(([h, x]) => typeName(h, h === 'option' ? [this.show(x.of[0])] : [])))].sort();
+  }
   show(c: number, names?: Map<number, string>, seen: number[] = []): string {
     const r = this.root(c), h = this.head(r);
     if (names?.has(r)) return names.get(r)!;
@@ -533,7 +560,7 @@ export class Solver {
     if (env.own) this.places.push({ id: e.id, c });
     return c;
   }
-  bool(e: Expr, env: Env, at: At): void { this.join(this.expr(e, env), this.known('bool', [], at)); }
+  bool(e: Expr, env: Env, at: At): void { this.join(this.expr(e, env), this.known('bool', [], at), at); }
   build(e: Expr, env: Env, value: boolean): number {
     const at = { node: e.id, trail: env.trail };
     if (e.exact) return this.exact(e.exact, at);
@@ -562,8 +589,9 @@ export class Solver {
           this.bool(e.b, env, at);
           return this.known('bool', [], at);
         }
+        if (e.a.exact && e.b.exact && ARITH.includes(e.op)) return this.lostClass();
         const a = this.expr(e.a, env), b = this.expr(e.b, env);
-        if ('+-*/%'.includes(e.op)) {
+        if (ARITH.includes(e.op)) {
           const r = this.fresh();
           this.ask('arith', e.op, [a, b, r], at, env, undefined, [e.a, e.b].map(x => x.exact && x));
           return r;
@@ -574,12 +602,12 @@ export class Solver {
       case 'choice': {
         this.bool(e.c, env, at);
         const a = this.expr(e.a, env), b = this.expr(e.b, env);
-        this.join(a, b);
+        this.join(a, b, at);
         return a;
       }
       case 'to': {
         const to = this.written(e.type, env, at), from = this.expr(e.a, env);
-        if (e.a.exact) this.join(from, to);
+        if (e.a.exact) this.join(from, to, at);
         else this.ask('convert', '', [from, to], at, env);
         return to;
       }
@@ -609,18 +637,18 @@ export class Solver {
         const c = s.type ? this.written(s.type, env, at) : this.fresh();
         this.place(s.id, c, env, s.name);
         if (s.local) env.locals.set(s.local, c);
-        this.join(c, this.expr(s.e, env));
+        this.join(c, this.expr(s.e, env), at);
         return;
       }
       case 'set': {
         const c = s.local ? env.locals.get(s.local) ?? this.lostClass() : this.lostClass(), v = this.expr(s.e, env);
-        if (s.op === '=') return this.join(c, v);
+        if (s.op === '=') return this.join(c, v, at);
         const r = this.fresh();
-        this.ask('arith', s.op[0], [c, v, r], at, env, undefined, [undefined, s.e.exact && s.e]);
-        return this.join(c, r);
+        this.ask('arith', s.op.slice(0, -1), [c, v, r], at, env, undefined, [undefined, s.e.exact && s.e]);
+        return this.join(c, r, at);
       }
       case 'do': this.expr(s.e, env, false); return;
-      case 'return': this.join(result, s.e ? this.expr(s.e, env) : this.known('void', [], at)); return;
+      case 'return': this.join(result, s.e ? this.expr(s.e, env) : this.known('void', [], at), at); return;
       case 'if':
         for (const a of s.arms) {
           this.bool(a.e, env, at);
@@ -633,14 +661,19 @@ export class Solver {
         const c = this.fresh();
         this.place(s.id, c, env, s.name);
         if (s.local) env.locals.set(s.local, c);
-        this.join(c, this.expr(s.a, env));
-        this.join(c, this.expr(s.b, env));
+        this.join(c, this.expr(s.a, env), at);
+        this.join(c, this.expr(s.b, env), at);
         this.ask('whole', '..', [c], at, env);
         return this.body(s.body, env, result);
       }
+      case 'bad':
+        if (s.local) env.locals.set(s.local, this.lostClass());
+        return this.body(s.body, env, result);
     }
   }
 
+  /** A hint, if one of these numbers came from `/`. */
+  divided(all: Number_[]): string { return all.some(n => n.value.divided) ? '; / gives a fraction, div cuts off' : ''; }
   /** Why `a` and `b` cannot become one type: one is a type name, the other a real type or another name of the function. */
   rigid(a: number, b: number): string | null {
     const [x, y] = [a, b].map(c => this.root(c)), of = (c: number) => this.names.filter(n => this.root(n.c) === c);
@@ -677,8 +710,8 @@ export class Solver {
       case 'arith': {
         const ops = c.slice(0, -1), heads = ops.map(o => this.head(o));
         if (ops.some(o => this.lost(o))) return drop;
-        const bad = heads.findIndex(t => t !== null && !(q.op === '%' ? isWhole(t) : isNumber(t)));
-        if (bad >= 0) return refuse('not-possible', `${this.show(ops[bad])} has no ${q.op[0]}`, [ops[bad]]);
+        const bad = heads.findIndex(t => t !== null && !takes(q.op, t));
+        if (bad >= 0) return refuse('not-possible', `${this.show(ops[bad])} has no ${q.op === '-x' ? '-' : q.op}${isNumber(heads[bad]!) ? OTHER[q.op] : ''}`, [ops[bad]]);
         if (q.tied) return heads[0] === null ? null : done;
         if (!ops.every(o => this.settled(o) || this.named(o))) return null;
         if (heads[1] && heads[0] && heads[0] !== heads[1]) return refuse('two-types', this.apart(ops[0], ops[1], q.op), ops);
@@ -712,7 +745,7 @@ export class Solver {
       case 'whole':
         if (this.lost(c[0])) return drop;
         if (h === null) return null;
-        return isWhole(h) ? done : refuse('not-possible', `${this.show(c[0])} is not a whole number type`, c);
+        return isWhole(h) ? done : refuse('not-possible', `${this.show(c[0])} is not a whole number type${this.divided(this.exacts(this.root(c[0])))}`, c);
       case 'plain':
         if (this.lost(c[0])) return drop;
         if (this.hasNumber(c[0])) return done;
@@ -918,7 +951,7 @@ export class Solver {
       return f;
     };
     g.nodes.forEach((x, i) => {
-      if (x.head) this.heads[n[i]].set(x.head, { of: x.of.map(o => n[o]), from: new Map([[atKey(at), at]]), alone: false });
+      if (x.head) this.begins(n[i], x.head, { of: x.of.map(o => n[o]), from: new Map([[atKey(at), at]]), alone: false });
       this.dead[n[i]] = x.dead;
       for (const m of x.numbers) this.hold(n[i], { value: m.value, at: place(m.at) });
     });
@@ -958,7 +991,7 @@ export class Solver {
       trail, frame: x.frame, own: !!x.own,
     };
     l.params?.forEach((p, i) => {
-      if (p.type) this.join(pins[i], this.written(p.type, env, { node: p.id, trail }));
+      if (p.type) this.join(pins[i], this.written(p.type, env, { node: p.id, trail }), { node: p.id, trail });
       if (p.local) env.locals.set(p.local, pins[i]);
       this.place(p.id, pins[i], env, p.name);
     });
@@ -1040,7 +1073,7 @@ export class Solver {
     for (const g of groups.values()) {
       const first = g.reduce((a, b) => compareAt(a.at, b.at) <= 0 ? a : b);
       for (const q of g) if (q !== first) {
-        q.c.forEach((c, i) => this.join(c, first.c[i]));
+        q.c.forEach((c, i) => this.join(c, first.c[i], q.at));
         this.open.delete(q);
       }
     }
@@ -1064,7 +1097,10 @@ export class Solver {
       return null;
     }
     if (this.random) this.random.shuffle(due);
-    const go: [Question, Answer][] = [], answers = due.map(q => [q, this.answer(q)] as const);
+    const go: [Question, Answer][] = [], answers = due.map(q => {
+      this.world.tick();
+      return [q, this.answer(q)] as const;
+    });
     if (this.stops()) {
       this.looks -= due.length;
       due.forEach(q => this.next(q));
@@ -1093,6 +1129,7 @@ export class Solver {
     if (go.some(([, a]) => a.first)) go.sort((a, b) => compareQuestions(a[0], b[0]));
     for (const [q, a] of go) {
       this.open.delete(q);
+      this.why = q.at;
       a();
     }
   }
@@ -1128,7 +1165,7 @@ export class Solver {
             this.refuse(q, 'two-types', `${this.label(q.c[0])} ${q.op} ${this.label(q.c[1])}: ${why}`, [q.c[0], q.c[1]]);
             continue;
           }
-          q.c.forEach(c => this.join(c, q.c[0]));
+          q.c.forEach(c => this.join(c, q.c[0], q.at));
           q.tied = true;
           this.next(q);
         }
@@ -1144,10 +1181,11 @@ export class Solver {
         free = all.filter(c => !linked.has(c));
       }
       if (!free.length) return;
+      const divided = new Set([...this.open].filter(q => q.k === 'arith' && q.op === '/').map(q => this.root(q.c[0])));
       for (const c of free) {
-        const fraction = this.exacts(c).some(n => n.value.point || n.value.d !== 1n);
+        const fraction = divided.has(c) || this.exacts(c).some(n => n.value.point || n.value.d !== 1n);
         this.touch(c);
-        this.heads[c].set(fraction ? 'f32' : 's32', { of: [], from: new Map(this.exacts(c).map(n => [atKey(n.at), n.at])), alone: true });
+        this.begins(c, fraction ? 'f32' : 's32', { of: [], from: new Map(this.exacts(c).map(n => [atKey(n.at), n.at])), alone: true });
       }
     }
   }
@@ -1220,12 +1258,50 @@ export class Solver {
         const from = this.from(c), all = heads.map(([h, x]) => typeName(h, h === 'option' ? [this.show(x.of[0])] : []));
         const names = heads.map(([h], i) => all[i] === 'lambda' ? `lambda ${h.slice(7)}` : all[i]).sort();
         this.problem('two-types', `${names.join(' and ')} for one value`, from[0], from);
+        // A number that nothing else decides is at fault itself, and that place is named already.
+        const meets = heads.some(([, x]) => x.alone) ? null : this.meeting(c), last = this.problems.at(-1)!;
+        if (meets && atKey(meets) !== atKey(last.at)) last.meets = meets;
       } else if (heads.length) {
         if (this.told[c] && !isNumber(heads[0][0]) || heads[0][1].alone && this.dead[c]) return;
         for (const n of this.exacts(c)) if (!fits(n.value, heads[0][0]))
-          this.problem('no-fit', `${showExact(n.value)} does not fit in ${this.show(c)}${heads[0][1].alone ? '; write a type' : ''}`, n.at, heads[0][1].alone ? [] : this.from(c));
+          this.problem('no-fit', `${showExact(n.value)} does not fit in ${this.show(c)}${isWhole(heads[0][0]) && this.divided([n]) || (heads[0][1].alone ? '; write a type' : '')}`, n.at, heads[0][1].alone ? [] : this.from(c));
       }
     });
+  }
+  /**
+   * The place at which two types of the class `c` came together. All joins are done again in the order of their places, and the
+   * one that brings the second type is it. The order in which the solver worked has no part in this; the order of the lines has.
+   */
+  meeting(c: number): At | null {
+    this.met ??= (() => {
+      const parent = this.parent.map((_, x) => x), met = new Map<number, At>();
+      const heads = parent.map(x => this.made[x] && new Map([[this.made[x][0], this.made[x][1].of]]));
+      const root = (x: number): number => {
+        while (parent[x] !== x) x = parent[x] = parent[parent[x]];
+        return x;
+      };
+      for (const { a, b, at } of [...this.asked].sort((x, y) => compareAt(x.at, y.at))) for (const todo = [[a, b]]; todo.length;) {
+        const [x, y] = todo.pop()!.map(x => root(x));
+        if (x === y) continue;
+        parent[y] = x;
+        const [mine, other] = [heads[x], heads[y]], here = met.get(x) ?? met.get(y);
+        if (here) met.set(x, here);
+        if (!mine) heads[x] = other;
+        else if (other) {
+          for (const [h, of] of other) {
+            const old = mine.get(h);
+            if (old) old.forEach((o, i) => todo.push([o, of[i]]));
+            else mine.set(h, of);
+          }
+          if (mine.size > 1 && !met.has(x)) met.set(x, at);
+        }
+      }
+      return (x: number) => {
+        const at = met.get(root(x));
+        return at?.node ? at : null;
+      };
+    })();
+    return this.met(c);
   }
   /** A type name that became a real type, or that became one with another name of its function. */
   fixed(place: (fn: string) => string): void {
@@ -1247,6 +1323,7 @@ export class Solver {
     for (let moved = true; moved;) {
       moved = false;
       for (const q of this.open) {
+        this.world.tick();
         if (q.k !== 'arith' && q.k !== 'compare' && q.k !== 'call') continue;
         const ops = q.k === 'arith' ? q.c.slice(0, -1) : q.k === 'call' ? [q.c[0]] : q.c;
         if (!ops.every(o => this.settled(o) || S.has(this.root(o)))) continue;
