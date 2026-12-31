@@ -1,0 +1,13 @@
+atto kernel 2
+unit range_filter.cpp
+
+include <ranges>
+include <vector>
+fn template <class V> int n(std::vector<int>& v)
+  let int c = 0
+  for~ (int x : v | std::views::filter([](V i) { return i > 0; }))
+    do c += x
+  return c
+fn int main()
+  let std::vector<int> v{1, 2}
+  return n<int>(v) + n<float>(v) + n<double>(v) + n<short>(v) + n<const int&>(v) - 15

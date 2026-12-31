@@ -1,0 +1,17 @@
+atto kernel 2
+unit 04_concepts.cpp
+
+decl template <class A, class B> concept Same = __is_same(A, B)
+decl template <class T> concept Addable = requires(T a, T b) { a + b; { a + b } -> Same<T>; }
+decl template <class T> concept HasVal = requires { typename T::value_type; requires sizeof(T) > 1; { T::make() } noexcept; }
+decl template <class T> concept Num = Addable<T> && !HasVal<T>
+fn template <Num T> T add(T a, T b)
+  return a + b
+fn template <class T> requires Num<T> || HasVal<T> T add2(T a)
+  return a
+fn template <class T> T add3(T a) requires Num<T>
+  return a
+fn Num auto add4(Num auto a)
+  return a
+decl static_assert(Num<int> && !Num<int*>)
+var int k = add(1, 2) + add4(3)

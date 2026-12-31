@@ -1,0 +1,42 @@
+atto core 1
+unit examples/tour
+
+fn both(f, x, y)
+  do print(f(x))
+  return f(y)
+
+fn average<T>(T sum, n)
+  return sum / to<T>(n)
+
+fn halves(x, n)
+  note / is for fractions, div cuts whole numbers off
+  do print(x / 2)
+  return n div 2
+
+fn total(n)
+  var sum = 0
+  for i in 0 .. n
+    sum += i * i
+  return sum
+
+fn fact(n)
+  if n <= 1
+    return 1
+  return n * fact(n - 1)
+
+fn main()
+  let float k = 0.5
+  let twice = ${ $0 + $0 }
+  let scale = ${ $0 * k }
+  do print(both(twice, 4, 1.25))
+  do print(scale(3))
+  let u64 count = 4
+  do print(average(10.0, count))
+  do print(average(10, count))
+  do print(halves(7, 7))
+  let u8 a = 20
+  do print(total(20))
+  do print(total(a))
+  let u64 b = 20
+  do print(fact(5))
+  do print(fact(b))

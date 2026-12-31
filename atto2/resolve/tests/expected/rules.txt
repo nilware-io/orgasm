@@ -1,0 +1,28 @@
+design index local i: solved int [not as written]
+tuned index local i: several | int | unsigned long
+design buffer local b: several | char *
+tuned buffer local b: several | char *
+design from_base targ disc: conflict | shape
+tuned from_base targ disc: several | shape
+design param_switch param m: solved mode [as written]
+tuned param_switch param m: solved mode [as written]
+design flag local changed: solved bool [as written]
+tuned flag local changed: solved bool [as written]
+design shifted literal 1LL: solved int [not as written]
+tuned shifted literal 1LL: open
+design tenth literal 20.0f: solved int [not as written]
+tuned tenth literal 20.0f: conflict
+design only_read local i: solved double [not as written]
+tuned only_read local i: several | float | int
+design param_path param name: solved std::filesystem::path [not as written]
+tuned param_path param name: open
+design param_pack param i: open
+tuned param_pack param i: open
+design made targ point: solved point [as written]
+tuned made targ point: solved point [as written]
+design stored pin p: solved point [as written]
+tuned stored pin p: solved point [as written]
+design clash local a: open
+design clash local b: open
+tuned clash local a: open
+tuned clash local b: open

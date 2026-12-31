@@ -1,0 +1,28 @@
+atto core 1
+unit examples/mandelbrot
+
+fn rounds(cx, cy, int most)
+  note how often z = z * z + c goes on before z is longer than 2
+  var x = 0
+  var y = 0
+  for i in 0 .. most
+    let xx = x * x
+    let yy = y * y
+    if xx + yy > 4
+      return i
+    y = 2 * x * y + cy
+    x = xx - yy + cx
+  return most
+
+fn row(int line)
+  note one digit for each point, so that the lines make a picture
+  let cy = to<float>(line) / 4 - 1
+  var u64 digits = 0
+  for i in 0 .. 18
+    let cx = to<float>(i) / 7 - 2
+    digits = digits * 10 + to<u64>(rounds(cx, cy, 9))
+  return digits
+
+fn main()
+  for line in 0 .. 9
+    do print(row(line))

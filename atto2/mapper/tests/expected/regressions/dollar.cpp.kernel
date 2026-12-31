@@ -1,0 +1,15 @@
+atto kernel 2
+unit dollar.cpp
+
+var int $$ = 1, $$$$ = 2, a$$b = 3
+note< // $c
+var const char* s = "$d {...}"
+fn int f(int $$x)
+  let auto l = [&] {...}
+    lam
+      do $$ = 1
+      do $$$$ = 2
+  do l()
+  return $$x + $$
+pp #define $M(x) x
+var int x$$ = $$M(1)

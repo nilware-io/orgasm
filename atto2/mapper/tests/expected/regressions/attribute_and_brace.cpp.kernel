@@ -1,0 +1,13 @@
+atto kernel 2
+unit attribute_and_brace.cpp
+
+decl void a()
+fn void f(int x)
+  if~ (x)
+    attr [[likely]]
+    block
+      do a()
+fn void g(int x)
+  if (x)
+    attr [[likely]]
+    do a()

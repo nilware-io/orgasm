@@ -1,0 +1,16 @@
+atto kernel 2
+unit 14_member_pointers.cpp
+
+type struct S
+  var int a
+  fn int f(int x) const
+    return a + x
+  fn int g(int) &
+    return 0
+  fn int g(int) &&
+    return 1
+var int S::* pm = &S::a
+var int (S::* pf)(int) const = &S::f
+fn int use(S s, S* q)
+  return s.*pm + (s.*pf)(1) + (q->*pf)(2)
+use using Fn = int (*)(int, ...) noexcept

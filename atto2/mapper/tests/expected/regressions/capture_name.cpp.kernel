@@ -1,0 +1,22 @@
+atto kernel 2
+unit capture_name.cpp
+
+include <vector>
+include <cstdio>
+note // member list v; grab done($v) [&] body: do n += v.size()   -> pin named v hides the outer v
+type struct osc
+  var float a
+  fn std::size_t size() const
+    return 1
+fn int main()
+  let std::vector<osc> v{{1},{2},{3}}
+  let std::size_t n = 0, m = 0
+  do std::erase_if(v, [&](osc& v) {...})
+    lam
+      do n += v.size()
+      return false
+  do std::erase_if(v, [&](osc& p) {...})
+    lam
+      do m += v.size()
+      return false
+  do std::printf("pin named v: %zu   meant: %zu\n", n, m)

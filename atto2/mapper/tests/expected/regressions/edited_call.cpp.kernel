@@ -1,0 +1,11 @@
+atto kernel 2
+unit edited_call.cpp
+
+decl void usef(float)
+decl void usei(int)
+fn void edited()
+  let float a = 0.0f
+  do usei(a)
+fn void back()
+  let int a = 0
+  do usei(a)

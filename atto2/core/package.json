@@ -1,0 +1,7 @@
+{
+  "name": "atto-core",
+  "private": true,
+  "type": "module",
+  "bin": { "atto": "src/cli.ts" },
+  "scripts": { "test": "node --test tests/*.test.ts" }
+}

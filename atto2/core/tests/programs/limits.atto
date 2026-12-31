@@ -1,0 +1,35 @@
+atto core 1
+unit limits
+
+fn main()
+  let s64 a = -9223372036854775808
+  let u64 b = 18446744073709551615
+  do print(a)
+  do print(-a)
+  do print(b + 1)
+  do print(to<float>(b))
+  do print(to<f64>(a))
+  do print(to<s64>(to<f64>(a)))
+  do print(to<u64>(to<f64>(b)))
+  do print(to<s8>(b))
+  let f64 tiny = 5e-324
+  do print(tiny)
+  do print(tiny / 2)
+  let float t = 1e-45
+  do print(t)
+  let float m = 3.4028234663852886e38
+  do print(m * 2)
+  do print(-m * 2)
+  do print(m)
+  let f64 x = 9007199254740993.0
+  do print(x)
+  do print(1e21 * 1)
+  do print(1e20 * 1)
+  do print(123456.789 * 1)
+  do print(1e-7 * 1)
+  do print(1e-8 * 1)
+  let float g = 16777217.0
+  do print(g)
+  do print(to<s16>(200) * to<s16>(200))
+  do print(-0.0)
+  do print(1.5 + -0.0 * 1)

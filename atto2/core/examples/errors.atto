@@ -1,0 +1,18 @@
+atto core 1
+unit examples/errors
+
+fn tune(x)
+  return x * 0.5
+
+fn use(n)
+  return tune(n)
+
+fn main()
+  let int n = 4
+  let float f = 1.5
+  let a = use(n)
+  let b = n * f
+  let c = none
+  let u8 d = 300
+  let e = n / 2
+  let g = f div 2

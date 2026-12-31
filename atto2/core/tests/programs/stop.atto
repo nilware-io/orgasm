@@ -1,0 +1,17 @@
+atto core 1
+unit stop
+
+fn say(x)
+  do print(x)
+  return x
+
+fn none_left(a)
+  return a % 0
+
+fn main()
+  let int x = 4
+  do (say(true) ? print : print)(3)
+  let add = ${ x1 -> ${ y1 -> say(x1) + say(y1) } }
+  do print(add(1)(2))
+  do print(add(1.5)(2))
+  do print(none_left(x) + say(5))

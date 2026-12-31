@@ -1,0 +1,21 @@
+atto core 1
+unit examples/clock
+
+fn clock(seconds)
+  note div cuts off, and % is the rest
+  let minutes = seconds div 60
+  do print(minutes div 60)
+  do print(minutes % 60)
+  do print(seconds % 60)
+
+fn share(part, whole)
+  note / never cuts off, so whole numbers are converted first
+  return to<float>(part) / to<float>(whole)
+
+fn main()
+  let int now = 45296
+  do clock(now)
+  do print(share(now, 86400))
+  let bits = 7
+  do print(bits / 2)
+  do print(bits div 2)

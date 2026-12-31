@@ -1,0 +1,36 @@
+atto core 1
+unit effects
+
+fn say(x)
+  do print(x)
+  return x
+
+fn choose(b, f, g)
+  return b ? f : g
+
+fn loop(n)
+  var i = n
+  while say(i) > 0 && say(true)
+    i -= 1
+    if i == 1
+      continue
+    elif say(i) == 2
+      do print(true)
+  return i
+
+fn main()
+  let f = say(true) ? say(1) + say(2) * say(3) : say(4) div say(0)
+  do print(f)
+  do print(loop(3))
+  do print((say(false) || say(true)) && !say(false) == say(true))
+  let h = choose(say(true), say, say)
+  do print(choose(true, say, say)(say(5)) - say(6))
+  for i in say(0) .. say(2)
+    do print(say(i) + say(i) * 2)
+  var x = 10
+  x div= say(3)
+  x -= say(x) + say(x)
+  do print(x)
+  let m = some(say(3)) == say(3)
+  do print(m)
+  do print(say(1) div (say(1) - say(1)) + say(9))
